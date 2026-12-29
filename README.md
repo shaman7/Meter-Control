@@ -7,11 +7,25 @@
 ## Структура репозитория
 
 - `src/current/Meter-Control.html` — актуальный исходник приложения.
-- `releases/v1.1.0/` — зафиксированный релиз v1.1.0.
-- резервная копия v1.0.9 найдена отдельно в библиотеке ChatGPT; в этот PR она пока не включена.
+- `releases/` — архив версий приложения.
 - `backend/GoogleAppsScript.gs` — backend для Google Sheets, Drive и OCR.
 - `docs/` — архитектура, настройка и описание реализации.
-- Корневые файлы `Meter-Control-v1.1.0.html` и `GoogleAppsScript.gs` сохранены для обратной совместимости со старыми ссылками.
+
+## Архив версий
+
+Все HTML-файлы ниже проверены по встроенному номеру версии.
+
+| Версия | Файл |
+|---|---|
+| v1.0.2 | [Открыть](releases/Meter-Control-v1.0.2.html) |
+| v1.0.3 | [Открыть](releases/Meter-Control-v1.0.3.html) |
+| v1.0.4 | [Открыть](releases/Meter-Control-v1.0.4.html) |
+| v1.0.5 | [Открыть](releases/Meter-Control-v1.0.5.html) |
+| v1.0.6 | [Открыть](releases/Meter-Control-v1.0.6.html) |
+| v1.0.7 | [Открыть](releases/Meter-Control-v1.0.7.html) |
+| v1.0.8 | [Открыть](releases/Meter-Control-v1.0.8.html) |
+| v1.0.9 | [Открыть](releases/Meter-Control-v1.0.9.html) |
+| v1.1.0 | [Открыть](releases/v1.1.0/Meter-Control-v1.1.0.html) |
 
 ## Быстрый запуск
 
@@ -25,6 +39,6 @@
 - [История изменений](CHANGELOG.md)
 - [Отчёт о проверках](TEST-REPORT.md)
 
-## Версии
+## Правило хранения релизов
 
-См. [releases](releases/). Архивные HTML-файлы автономны и сохраняются без переписывания исходного кода.
+Архивные HTML-файлы не редактируются при дальнейшей разработке. Новая версия получает отдельный файл в `releases/`; текущая разработка ведётся в `src/current/`.
