@@ -2038,6 +2038,7 @@ const App = (() => {
           btn.disabled = true;
           const rotated = await Camera.rotateImage(p.dataUrl, 90);
           p.dataUrl = rotated;
+          delete p.ocrDataUrl;
           p.hash = await Camera.computeHash(rotated);
           state.dirtyAdd = true;
           updateDirtyBadges();
@@ -3008,7 +3009,7 @@ const App = (() => {
       const b=document.getElementById('btnModalSelectCrop'); b.classList.toggle('btn-success',cropMode); b.textContent=cropMode?'Выделите цифры':'▣ Цифры';
       document.getElementById('modalImgWrap').style.cursor=cropMode?'crosshair':'';
       if(!cropMode){modalCropRect=null;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalApplyCrop').disabled=true;}
-      else{modalZoom=1;modalPanX=0;modalPanY=0;applyModalTransform();}
+      else{modalZoom=1;modalPanX=0;modalPanY=0;modalRot=0;applyModalTransform();}
     };
     document.getElementById('btnModalResetCrop').onclick = () => {
       const p=modalPhotos[modalIndex]; if(p) delete p.ocrDataUrl; modalCropRect=null;cropMode=false;
@@ -3030,6 +3031,7 @@ const App = (() => {
       try {
         const rotated = await Camera.rotateImage(p.dataUrl, 90);
         p.dataUrl = rotated;
+        delete p.ocrDataUrl;
         p.hash = await Camera.computeHash(rotated);
         modalRot = 0;
         if (modalIsPending) { state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); }
