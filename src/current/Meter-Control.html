@@ -1409,10 +1409,10 @@ const Calculations = (() => {
     if (currentValue < 0) {
       errors.push('Показание не может быть отрицательным.');
     }
-    if (!dateStr || !/^\\d{4}-\\d{2}-\\d{2}$/.test(dateStr)) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       errors.push('Укажите корректную дату показания.');
     }
-    if (!month || !/^\\d{4}-\\d{2}$/.test(month)) {
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
       errors.push('Укажите расчётный месяц.');
     } else if (dateStr && dateStr.slice(0, 7) !== month) {
       warnings.push(`Дата (${dateStr}) не совпадает с выбранным расчётным месяцем (${month}).`);
@@ -2924,7 +2924,7 @@ const App = (() => {
     document.getElementById('addMonth').onchange = () => {
       const month = document.getElementById('addMonth').value;
       const dateInput = document.getElementById('addDate');
-      if (/^\\d{4}-\\d{2}$/.test(month) && (!dateInput.value || dateInput.value.slice(0, 7) !== month)) {
+      if (/^\d{4}-\d{2}$/.test(month) && (!dateInput.value || dateInput.value.slice(0, 7) !== month)) {
         const day = dateInput.value ? Number(dateInput.value.slice(8, 10)) : 1;
         const [year, mon] = month.split('-').map(Number);
         const lastDay = new Date(year, mon, 0).getDate();
