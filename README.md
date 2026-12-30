@@ -1,12 +1,12 @@
 # Meter Control
 
-**Текущая версия: v1.4.0**
+**Текущая версия: v1.5.0**
 
 Автономное веб-приложение для учёта показаний коммунальных счётчиков: газ, электричество и вода (единый тип «Вода»).
 
 ## Структура репозитория
 
-- `src/current/Meter-Control.html` — актуальный исходник приложения.
+- `index.html` — стартовая страница GitHub Pages.\n- `src/current/Meter-Control.html` — актуальный исходник приложения.\n- `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш.
 - `releases/` — архив версий приложения.
 - `backend/GoogleAppsScript.gs` — backend для Google Sheets, Drive и OCR.
 - `docs/` — архитектура, настройка и описание реализации.
@@ -54,3 +54,11 @@
 - JSON-резервная копия содержит все квартиры и их показания.
 - Выбранная папка предназначена для ручного сохранения JSON-копии; сама рабочая база остаётся в IndexedDB браузера.
 - Google Sheets sync добавляет поля `ApartmentId` и `ApartmentNumber`.
+
+
+## v1.5.0 — PWA
+- Установка на Windows, Android и iPhone/iPad средствами браузера.
+- Офлайн-запуск после первой загрузки через Service Worker.
+- Данные и фотографии остаются в локальной IndexedDB; backend не обязателен.
+- Инструкция: [docs/PWA.md](docs/PWA.md).
+- GitHub Pages: включить в Settings → Pages, Deploy from a branch → `main` → `/ (root)`.
