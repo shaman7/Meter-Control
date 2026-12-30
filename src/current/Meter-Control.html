@@ -11,7 +11,7 @@
   <link rel="manifest" href="../../manifest.webmanifest" />
   <link rel="icon" href="../../icons/meter-control.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="../../icons/meter-control.svg" />
-  <title>Meter Control v1.6.0</title>
+  <title>Meter Control v1.7.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -725,7 +725,7 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.6.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.7.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
@@ -1077,7 +1077,7 @@ canvas {
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.6.0';
+  const APP_VERSION = '1.7.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -2070,9 +2070,11 @@ const App = (() => {
         const active=a.id===state.activeApartmentId,archived=Boolean(a.archivedAt);
         const records=state.allReadings.filter(r=>r.apartmentId===a.id),count=records.length,types=a.meterTypes||[];
         const done=types.filter(t=>records.some(r=>r.meterType===t&&r.month===localMonthStr())).length,last=records[0]?.date||"нет показаний";
-        c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><div class="apartment-card-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn '+(active?'btn-success':'btn-secondary')+' btn-sm" data-apt-open '+(archived?'disabled':'')+'>'+(active?'Выбрана':'Открыть')+'</button><button class="btn btn-secondary btn-sm" data-apt-edit>Изменить</button>'+(archived?'<button class="btn btn-success btn-sm" data-apt-restore>Восстановить</button>':'<button class="btn btn-danger btn-sm" data-apt-archive '+(active?'disabled title="Сначала переключитесь на другую квартиру"':'')+'>В архив</button>')+'</div>';
+        const profCount=types.filter(t=>a.meterProfiles&&a.meterProfiles[t]&&a.meterProfiles[t].photoId).length;
+        c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><div class="hint">Эталонные фото: '+profCount+'/'+types.length+'</div><div class="apartment-card-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn '+(active?'btn-success':'btn-secondary')+' btn-sm" data-apt-open '+(archived?'disabled':'')+'>'+(active?'Выбрана':'Открыть')+'</button><button class="btn btn-secondary btn-sm" data-apt-edit>Изменить</button><button class="btn btn-secondary btn-sm" data-apt-profiles '+(archived?'disabled':'')+'>Фото счётчиков</button>'+(archived?'<button class="btn btn-success btn-sm" data-apt-restore>Восстановить</button>':'<button class="btn btn-danger btn-sm" data-apt-archive '+(active?'disabled title="Сначала переключитесь на другую квартиру"':'')+'>В архив</button>')+'</div>';
         c.querySelector('[data-apt-open]').onclick=()=>{if(!active&&!archived)switchApartment(a.id);};
         c.querySelector('[data-apt-edit]').onclick=()=>editApartment(a.id);
+        c.querySelector('[data-apt-profiles]').onclick=()=>openMeterProfileSetup(a.id);
         c.querySelector('[data-apt-archive]')?.addEventListener('click',()=>archiveApartment(a.id));
         c.querySelector('[data-apt-restore]')?.addEventListener('click',()=>restoreApartment(a.id));
         w.appendChild(c);
@@ -2167,7 +2169,7 @@ const App = (() => {
     }finally{btn.disabled=state.pendingPhotos.length===0;document.getElementById('btnRunOcr').disabled=state.pendingPhotos.length===0;}
   }
 
-  async function finishApartmentWizard(){const d=wizardDraft,id="apt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));Storage.METER_TYPES.forEach(t=>{meters[t].active=d.meterTypes.includes(t);if(meters[t].active){meters[t].initialReading=Number(d.initial[t]||0);meters[t].tariff=Number(d.tariffs[t]??meters[t].tariff);}});const a={id,number:d.number,name:d.name||("Квартира "+d.number),meterTypes:d.meterTypes.slice(),meters,tariffHistory:[],createdAt:new Date().toISOString()};state.apartments.push(a);await Storage.saveApartments(state.apartments);state.activeApartmentId=id;await Storage.setActiveApartmentId(id);wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");await loadApartmentData();showToast("Квартира создана");switchView("dashboard",true);}
+  async function finishApartmentWizard(){const d=wizardDraft,id="apt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));Storage.METER_TYPES.forEach(t=>{meters[t].active=d.meterTypes.includes(t);if(meters[t].active){meters[t].initialReading=Number(d.initial[t]||0);meters[t].tariff=Number(d.tariffs[t]??meters[t].tariff);}});const a={id,number:d.number,name:d.name||("Квартира "+d.number),meterTypes:d.meterTypes.slice(),meters,tariffHistory:[],meterProfiles:{},createdAt:new Date().toISOString()};state.apartments.push(a);await Storage.saveApartments(state.apartments);state.activeApartmentId=id;await Storage.setActiveApartmentId(id);wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");await loadApartmentData();showToast("Квартира создана. Добавьте эталонные фото счётчиков.");switchView("apartments",true);await openMeterProfileSetup(id);}
   async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
   async function switchApartment(id){if(id===state.activeApartmentId)return;if((state.dirtyAdd||state.dirtySettings)&&!confirm("Есть несохранённые изменения. Переключить квартиру без сохранения?")){updateApartmentSelectors();return;}state.dirtyAdd=false;state.dirtySettings=false;clearAddForm(true);state.activeApartmentId=id;await loadApartmentData();showToast("Квартира переключена");}
   async function renderBackupFolderStatus(){const e=document.getElementById("backupFolderStatus");if(!e)return;const h=await Storage.getBackupDirectoryHandle().catch(()=>null);e.textContent=h?"Папка резервных копий выбрана":"Папка не выбрана";}
