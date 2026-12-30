@@ -1272,7 +1272,7 @@ const Storage = (() => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('файл не содержит объект резервной копии');
     }
-    const known = ['meters', 'tariffHistory', 'settings', 'readings', 'photos'];
+    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos'];
     if (!known.some((k) => k in data)) {
       throw new Error('в файле нет данных Meter Control');
     }
@@ -1311,7 +1311,11 @@ const Storage = (() => {
     await inspectBackup(data);
     if (Array.isArray(data.apartments) && data.apartments.length) await saveApartments(data.apartments);
     if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
-    if (data.meters && typeof data.meters === 'object' && !Array.isArray(data.apartments)) await saveMeters(data.meters);
+    if (!Array.isArray(data.apartments) && data.meters && typeof data.meters === 'object') {
+      const list=await getApartments();const active=await getActiveApartmentId();const apt=list.find(a=>a.id===active)||list[0];
+      if(apt){apt.meters=data.meters;if(Array.isArray(data.tariffHistory))apt.tariffHistory=data.tariffHistory;await saveApartments(list);}
+      else await saveMeters(data.meters);
+    }
     if (Array.isArray(data.tariffHistory)) await saveTariffHistory(data.tariffHistory);
 
     if (data.settings && typeof data.settings === 'object') {
@@ -1947,18 +1951,13 @@ const App = (() => {
 
   async function loadAll() {
     await Storage.openDB();
-    state.meters = await Storage.getMeters();
-    state.tariffHistory = await Storage.getTariffHistory();
-    state.settings = await Storage.getSettings();
-    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
-
     state.settings=await Storage.getSettings();state.allReadings=await Storage.getAllReadings();state.apartments=await Storage.getApartments();
     if(!state.apartments.length){const id="apt_default",meters=await Storage.getMeters(),tariffs=await Storage.getTariffHistory();state.apartments=[{id,number:"Основная",name:"Основная квартира",meterTypes:Storage.METER_TYPES.slice(),meters,tariffHistory:tariffs,createdAt:new Date().toISOString()}];await Storage.saveApartments(state.apartments);for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=id;r.apartmentNumber="Основная";await Storage.saveReading(r);}}}
     else{const a0=state.apartments[0];for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=a0.id;r.apartmentNumber=a0.number||"";await Storage.saveReading(r);}}}
     state.activeApartmentId=await Storage.getActiveApartmentId();if(!state.apartments.some(a=>a.id===state.activeApartmentId))state.activeApartmentId=state.apartments[0].id;await Storage.setActiveApartmentId(state.activeApartmentId);const apt=activeApartment();state.meters=apt.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=apt.tariffHistory||[];await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderBackupFolderStatus();
     const monthStr = localMonthStr();
     const dateStr = localDateStr();
-    document.getElementById('currentMonthLabel').textContent = `Период: ${monthStr}`;
+    document.getElementById('currentMonthLabel').textContent = `Период: ${monthStr} · ${activeApartment()?.name || ('Квартира ' + (activeApartment()?.number || ''))}`;
     const addDate = document.getElementById('addDate');
     const addMonth = document.getElementById('addMonth');
     if (!addDate.value) addDate.value = dateStr;
@@ -2792,7 +2791,7 @@ const App = (() => {
         const realIdx = state.tariffHistory.indexOf(item);
         if (realIdx >= 0) {
           state.tariffHistory.splice(realIdx, 1);
-          await Storage.saveTariffHistory(state.tariffHistory);
+          await persistActiveApartment();
           await recalculateMeterChain(item.meterType);
           state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
           renderTariffHistory();
@@ -2828,7 +2827,7 @@ const App = (() => {
   async function copyReadingsSummary() {
     const currentMonth = localMonthStr();
     const lines = [];
-    ['gas', 'electricity', 'water'].forEach((type) => {
+    activeMeterTypes().forEach((type) => {
       const m = meterOf(type);
       const last = state.readings.filter((r) => r.meterType === type)[0];
       if (last) lines.push(`${m.name}: ${formatReadingValue(last.currentValue)} ${m.unit}`);
