@@ -1978,7 +1978,7 @@ const App = (() => {
   async function persistActiveApartment(){const a=activeApartment();if(!a)return;a.meters=JSON.parse(JSON.stringify(state.meters));a.tariffHistory=JSON.parse(JSON.stringify(state.tariffHistory));await Storage.saveApartments(state.apartments);}
   async function refreshActiveReadings(){state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);}
   function updateApartmentSelectors(){const s=document.getElementById("activeApartmentSelect");if(s){s.innerHTML=state.apartments.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.number||a.name)+'</option>').join("");s.value=state.activeApartmentId||"";}const allowed=new Set(activeMeterTypes());["addMeterType","thMeter","filterMeter","statsMeter"].forEach(id=>{const e=document.getElementById(id);if(!e)return;Array.from(e.options).forEach(o=>{if(o.value!=="all"&&o.value!=="cost")o.disabled=!allowed.has(o.value);});if(e.value&&!allowed.has(e.value)&&e.value!=="all"&&e.value!=="cost")e.value=allowed.values().next().value||"";});}
-  function renderApartmentManager(){const w=document.getElementById("apartmentCards");if(!w)return;w.innerHTML="";state.apartments.forEach(a=>{const c=document.createElement("div");c.className="card";const active=a.id===state.activeApartmentId;const count=state.allReadings.filter(r=>r.apartmentId===a.id).length;c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">'+esc(a.number)+' · '+(a.meterTypes||[]).length+' счётчика · '+count+' записей</div><button class="btn '+(active?"btn-success":"btn-secondary")+' btn-sm">'+(active?"Выбрана":"Открыть")+'</button>';c.querySelector("button").onclick=()=>{if(!active)switchApartment(a.id);};w.appendChild(c);});}
+  function renderApartmentManager(){const w=document.getElementById("apartmentCards");if(!w)return;w.innerHTML="";state.apartments.forEach(a=>{const c=document.createElement("div");c.className="card";const active=a.id===state.activeApartmentId;const records=state.allReadings.filter(r=>r.apartmentId===a.id);const count=records.length;const types=a.meterTypes||[];const done=types.filter(t=>records.some(r=>r.meterType===t&&r.month===localMonthStr())).length;const last=records[0]?.date||"нет показаний";c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><button class="btn '+(active?"btn-success":"btn-secondary")+' btn-sm">'+(active?"Выбрана":"Открыть")+'</button>';c.querySelector("button").onclick=()=>{if(!active)switchApartment(a.id);};w.appendChild(c);});}
   function startApartmentWizard(){wizardDraft={step:1,number:"",name:"",meterTypes:["water","gas","electricity"],initial:{},tariffs:{}};document.getElementById("apartmentWizardCard").classList.remove("hidden");renderApartmentWizard();}
   function renderApartmentWizard(){
     const root=document.getElementById("apartmentWizard");if(!root||!wizardDraft)return;const d=wizardDraft,names=["Номер квартиры","Типы счётчиков","Начальные показания","Проверка"];let body="";
@@ -2053,6 +2053,7 @@ const App = (() => {
         switchView('add');
       };
     });
+    renderApartmentManager();
     container.querySelectorAll('[data-hist]').forEach((btn) => {
       btn.onclick = () => {
         document.getElementById('filterMeter').value = btn.dataset.hist;
@@ -2146,10 +2147,11 @@ const App = (() => {
 
         const used = new Set(state.pendingPhotos.map((p) => p.fileName));
         let index = state.pendingPhotos.length;
-        let fileName = Camera.buildFileName(month, meterType, index);
+        const aptPrefix=String(activeApartment()?.number||'apartment').replace(/[^a-z0-9_-]/gi,'_');
+        let fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, index);
         while (used.has(fileName)) {
           index += 1;
-          fileName = Camera.buildFileName(month, meterType, index);
+          fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, index);
         }
 
         state.pendingPhotos.push({
@@ -2157,6 +2159,8 @@ const App = (() => {
           dataUrl,
           hash,
           fileName,
+          apartmentId: state.activeApartmentId,
+          apartmentNumber: activeApartment()?.number || '',
           duplicate
         });
       } catch (err) {
