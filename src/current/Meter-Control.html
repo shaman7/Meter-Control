@@ -1915,6 +1915,7 @@ const App = (() => {
     target.classList.add('active');
     document.querySelector(`.nav-btn[data-view="${viewName}"]`)?.classList.add('active');
     if (viewName === 'stats') renderStats();
+    if (viewName === 'apartments') renderApartmentManager();
     if (viewName === 'history') renderHistory();
     if (viewName === 'add') updateVerifyCalc();
     const _m = document.querySelector('.app-main'); if (_m) _m.scrollTop = 0;
@@ -1949,8 +1950,12 @@ const App = (() => {
     state.meters = await Storage.getMeters();
     state.tariffHistory = await Storage.getTariffHistory();
     state.settings = await Storage.getSettings();
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
 
+    state.settings=await Storage.getSettings();state.allReadings=await Storage.getAllReadings();state.apartments=await Storage.getApartments();
+    if(!state.apartments.length){const id="apt_default",meters=await Storage.getMeters(),tariffs=await Storage.getTariffHistory();state.apartments=[{id,number:"Основная",name:"Основная квартира",meterTypes:Storage.METER_TYPES.slice(),meters,tariffHistory:tariffs,createdAt:new Date().toISOString()}];await Storage.saveApartments(state.apartments);for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=id;r.apartmentNumber="Основная";await Storage.saveReading(r);}}}
+    else{const a0=state.apartments[0];for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=a0.id;r.apartmentNumber=a0.number||"";await Storage.saveReading(r);}}}
+    state.activeApartmentId=await Storage.getActiveApartmentId();if(!state.apartments.some(a=>a.id===state.activeApartmentId))state.activeApartmentId=state.apartments[0].id;await Storage.setActiveApartmentId(state.activeApartmentId);const apt=activeApartment();state.meters=apt.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=apt.tariffHistory||[];await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderBackupFolderStatus();
     const monthStr = localMonthStr();
     const dateStr = localDateStr();
     document.getElementById('currentMonthLabel').textContent = `Период: ${monthStr}`;
@@ -1959,7 +1964,7 @@ const App = (() => {
     if (!addDate.value) addDate.value = dateStr;
     if (!addMonth.value) addMonth.value = monthStr;
 
-    renderDashboard();
+    updateApartmentSelectors();renderApartmentManager();renderDashboard();
     renderSettings();
     updateVerifyCalc();
     updateDirtyBadges();
@@ -2000,7 +2005,7 @@ const App = (() => {
     let totalCost = 0;
     let missingCount = 0;
 
-    ['gas', 'electricity', 'water'].forEach((type) => {
+    activeMeterTypes().forEach((type) => {
       const m = meterOf(type);
       const meterReadings = state.readings.filter((r) => r.meterType === type);
       const last = meterReadings[0];
@@ -2035,7 +2040,7 @@ const App = (() => {
 
     const dashboardStatus = document.getElementById('dashboardStatus');
     if (dashboardStatus) dashboardStatus.innerHTML = missingCount
-      ? `<strong>${missingCount} из 3 счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
+      ? `<strong>${missingCount} из ${activeMeterTypes().length} счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
       : `<strong>Все показания внесены</strong> за ${esc(currentMonth)}. Данные сохранены локально.`;
     document.getElementById('totalMonthCost').textContent = `${totalCost.toFixed(2)} ${state.settings.currency || '₴'}`;
     const latestDate = state.readings[0]?.date || '—';
@@ -2331,7 +2336,7 @@ const App = (() => {
   async function recalculateMeterChain(meterType) {
     const all = await Storage.getAllReadings();
     const chain = all
-      .filter((r) => r.meterType === meterType)
+      .filter((r) => r.apartmentId === state.activeApartmentId && r.meterType === meterType)
       .sort((a, b) => {
         if (a.date !== b.date) return a.date < b.date ? -1 : 1;
         const ca = a.createdAt || '';
@@ -2412,6 +2417,8 @@ const App = (() => {
 
       const reading = {
         id: state.editingId || `rec_${Date.now()}_${Camera.uuid().slice(0, 8)}`,
+        apartmentId: state.activeApartmentId,
+        apartmentNumber: activeApartment()?.number || '',
         date: dateStr,
         month,
         meterType,
@@ -2443,7 +2450,7 @@ const App = (() => {
 
       await recalculateMeterChain(meterType);
       clearAddForm(true);
-      state.readings = await Storage.getAllReadings();
+      state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
       renderDashboard();
       updateVerifyCalc();
       showToast('Показание сохранено!');
@@ -2544,7 +2551,7 @@ const App = (() => {
         try {
           await Storage.deleteReadingCascade(reading);
           await recalculateMeterChain(reading.meterType);
-          state.readings = await Storage.getAllReadings();
+          state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
           renderHistory();
           renderDashboard();
           Sync.processQueue(updateSyncBadge);
@@ -2720,7 +2727,7 @@ const App = (() => {
     const wrap = document.getElementById('meterSettingsContainer');
     wrap.innerHTML = '';
     const currency = esc(state.settings.currency || '₴');
-    ['gas', 'electricity', 'water'].forEach((type) => {
+    activeMeterTypes().forEach((type) => {
       const m = meterOf(type);
       const div = document.createElement('div');
       div.className = 'card';
@@ -2765,7 +2772,7 @@ const App = (() => {
   function renderTariffHistory() {
     const listEl = document.getElementById('tariffHistoryList');
     if (!listEl) return;
-    const items = (state.tariffHistory || []).slice().sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
+    const items = (state.tariffHistory || []).filter(x=>activeMeterTypes().includes(x.meterType)).slice().sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
     if (!items.length) {
       listEl.innerHTML = '<div style="font-size:0.75rem;color:var(--muted);">История тарифов пока пуста.</div>';
       return;
@@ -2787,7 +2794,7 @@ const App = (() => {
           state.tariffHistory.splice(realIdx, 1);
           await Storage.saveTariffHistory(state.tariffHistory);
           await recalculateMeterChain(item.meterType);
-          state.readings = await Storage.getAllReadings();
+          state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
           renderTariffHistory();
           renderDashboard();
           updateVerifyCalc();
@@ -2808,9 +2815,9 @@ const App = (() => {
     }
     if (!Array.isArray(state.tariffHistory)) state.tariffHistory = [];
     state.tariffHistory.push({ meterType, tariff: tariffVal, startDate, endDate: '' });
-    await Storage.saveTariffHistory(state.tariffHistory);
+    await persistActiveApartment();
     await recalculateMeterChain(meterType);
-    state.readings = await Storage.getAllReadings();
+    state.readings = (await Storage.getAllReadings()).filter(r=>r.apartmentId===state.activeApartmentId);
     document.getElementById('thTariff').value = '';
     renderTariffHistory();
     renderDashboard();
@@ -2893,11 +2900,10 @@ const App = (() => {
     state.tariffHistory = updatedTariffHistory;
     state.settings = newSettings;
 
-    await Storage.saveMeters(state.meters);
-    await Storage.saveTariffHistory(state.tariffHistory);
+    await persistActiveApartment();
     await Storage.saveSettings(state.settings);
     for (const t of changedTypes) await recalculateMeterChain(t);
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
     state.dirtySettings = false;
     renderSettings();
     renderDashboard();
@@ -2918,7 +2924,7 @@ const App = (() => {
   async function forceSync() {
     if (!state.settings.gasUrl) { showToast('Сначала укажите Web App URL и сохраните настройки', 'error'); return; }
     const res = await Sync.processQueue(updateSyncBadge);
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
     if (document.getElementById('view-history').classList.contains('active')) renderHistory();
     if (res.status === 'online') showToast(res.synced ? `Синхронизировано записей: ${res.synced}` : 'Все данные уже синхронизированы');
     else if (res.status === 'offline') showToast('Нет подключения к интернету', 'error');
@@ -2941,7 +2947,7 @@ const App = (() => {
       await Storage.addToQueue({ id: `q_${r.id}`, action: 'syncReading', payload: { reading: r, photos: photosPayload } });
     }
     const res = await Sync.processQueue(updateSyncBadge);
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
     if (res.status === 'online') showToast(`Отправлено в таблицу: ${res.synced || 0}`);
     else showToast('Часть записей осталась в очереди', 'error');
   }
@@ -2993,6 +2999,10 @@ const App = (() => {
     }
 
     document.querySelectorAll('.nav-btn').forEach((btn) => { btn.onclick = () => switchView(btn.dataset.view); });
+    document.getElementById('activeApartmentSelect').onchange=(e)=>switchApartment(e.target.value);
+    document.getElementById('btnStartApartmentWizard').onclick=startApartmentWizard;
+    document.getElementById('btnChooseBackupFolder').onclick=chooseBackupFolder;
+    document.getElementById('btnSaveBackupFolder').onclick=saveBackupToFolder;
     document.getElementById('btnQuickAdd').onclick = () => switchView('add');
     document.getElementById('btnCopyReadings').onclick = copyReadingsSummary;
 
