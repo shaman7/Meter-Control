@@ -11,7 +11,7 @@
   <link rel="manifest" href="../../manifest.webmanifest" />
   <link rel="icon" href="../../icons/meter-control.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="../../icons/meter-control.svg" />
-  <title>Meter Control v1.5.0</title>
+  <title>Meter Control v1.6.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -218,6 +218,12 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .dashboard-status { margin: 0 0 9px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: .82rem; line-height: 1.4; }
 .dashboard-status strong { color: var(--text); }
 .history-search { margin-bottom: 8px; }
+.home-guide { border-color: rgba(88,166,255,.45); background: linear-gradient(135deg, #161b22 0%, #17283a 100%); }
+.home-guide p { color: var(--muted); font-size: .8rem; line-height: 1.45; margin: 5px 0 9px; }
+.home-guide-actions { display:flex; flex-wrap:wrap; gap:7px; }
+.home-guide-actions .btn { flex:1 1 130px; }
+.backup-reminder { border-color: rgba(210,153,34,.5); }
+.backup-reminder p { color:var(--muted); font-size:.78rem; line-height:1.4; margin:5px 0 9px; }
 .history-empty { padding: 18px 12px; text-align: center; color: var(--muted); }
 
 .meter-head {
@@ -718,7 +724,7 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.5.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.6.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
@@ -743,6 +749,8 @@ canvas {
         </div>
 
         <div id="dashboardStatus" class="dashboard-status" aria-live="polite">Загрузка показаний…</div>
+        <section id="homeGuide" class="card home-guide hidden" aria-live="polite"></section>
+        <section id="backupReminder" class="card backup-reminder hidden" aria-live="polite"></section>
         <div class="meters-grid" id="metersCardsContainer"></div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1068,7 +1076,7 @@ canvas {
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.6.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -2127,6 +2135,7 @@ const App = (() => {
       };
     });
     renderApartmentManager();
+    renderHomeGuidance();
     container.querySelectorAll('[data-hist]').forEach((btn) => {
       btn.onclick = () => {
         document.getElementById('filterMeter').value = btn.dataset.hist;
@@ -2135,6 +2144,31 @@ const App = (() => {
     });
   }
 
+  function renderHomeGuidance() {
+    const guide = document.getElementById('homeGuide');
+    const reminder = document.getElementById('backupReminder');
+    if (!guide || !reminder) return;
+    const aptId = state.activeApartmentId || 'default';
+    const dismissed = localStorage.getItem('meterControlGuideDismissed:' + aptId) === '1';
+    const hasReadings = state.readings.length > 0;
+    if (!hasReadings && !dismissed) {
+      guide.classList.remove('hidden');
+      guide.innerHTML = '<h2 class="section-title">Начало работы</h2><p>Данные сохраняются на этом устройстве. Сервер и регистрация не нужны. Настройте счётчики и внесите первое показание — приложение рассчитает расход и стоимость.</p><div class="home-guide-actions"><button class="btn btn-primary" id="guideAddReading">＋ Первое показание</button><button class="btn btn-secondary" id="guideSettings">Настроить тарифы</button><button class="btn btn-secondary" id="guideApartments">Квартиры</button><button class="btn btn-secondary" id="guideDismiss">Скрыть подсказку</button></div>';
+      document.getElementById('guideAddReading').onclick = () => switchView('add');
+      document.getElementById('guideSettings').onclick = () => switchView('settings');
+      document.getElementById('guideApartments').onclick = () => switchView('apartments');
+      document.getElementById('guideDismiss').onclick = () => { localStorage.setItem('meterControlGuideDismissed:' + aptId, '1'); renderHomeGuidance(); };
+    } else { guide.classList.add('hidden'); guide.innerHTML = ''; }
+    const lastBackup = Number(localStorage.getItem('meterControlLastBackupAt') || 0);
+    const snoozeUntil = Number(localStorage.getItem('meterControlBackupSnoozeUntil') || 0);
+    const due = hasReadings && Date.now() - lastBackup > 30 * 86400000 && Date.now() > snoozeUntil;
+    if (due) {
+      reminder.classList.remove('hidden');
+      reminder.innerHTML = '<h2 class="section-title">Резервная копия</h2><p>В базе есть сохранённые показания. Создайте JSON-копию, чтобы перенести данные на другое устройство или восстановить их при необходимости.</p><div class="home-guide-actions"><button class="btn btn-primary" id="guideBackupNow">Сохранить копию</button><button class="btn btn-secondary" id="guideBackupLater">Напомнить через неделю</button></div>';
+      document.getElementById('guideBackupNow').onclick = () => document.getElementById('btnExportJson').click();
+      document.getElementById('guideBackupLater').onclick = () => { localStorage.setItem('meterControlBackupSnoozeUntil', String(Date.now() + 7 * 86400000)); renderHomeGuidance(); };
+    } else { reminder.classList.add('hidden'); reminder.innerHTML = ''; }
+  }
   function renderPhotoPreviews() {
     const list = document.getElementById('photoPreviewList');
     list.innerHTML = '';
@@ -3240,6 +3274,9 @@ const App = (() => {
       try {
         const dump = await Storage.exportAll();
         downloadFile(JSON.stringify(dump, null, 2), `meter-control-backup-${localDateStr()}.json`, 'application/json');
+        localStorage.setItem('meterControlLastBackupAt', String(Date.now()));
+        localStorage.removeItem('meterControlBackupSnoozeUntil');
+        renderHomeGuidance();
       } catch (err) { showToast('Не удалось создать резервную копию', 'error'); }
     };
 
