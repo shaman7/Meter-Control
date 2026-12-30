@@ -6,7 +6,9 @@
 
 ## Структура репозитория
 
-- `index.html` — стартовая страница GitHub Pages.\n- `src/current/Meter-Control.html` — актуальный исходник приложения.\n- `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш.
+- `index.html` — стартовая страница GitHub Pages.
+- `src/current/Meter-Control.html` — актуальный исходник приложения.
+- `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш.
 - `releases/` — архив версий приложения.
 - `backend/GoogleAppsScript.gs` — backend для Google Sheets, Drive и OCR.
 - `docs/` — архитектура, настройка и описание реализации.
