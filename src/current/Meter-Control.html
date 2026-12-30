@@ -2281,8 +2281,11 @@ const App = (() => {
   function refreshPendingPhotoNames() {
     const meterType = document.getElementById('addMeterType').value;
     const month = document.getElementById('addMonth').value || localMonthStr();
+    const aptPrefix=String(activeApartment()?.number||'apartment').replace(/[^a-z0-9_-]/gi,'_');
     state.pendingPhotos.forEach((p, idx) => {
-      p.fileName = Camera.buildFileName(month, meterType, idx);
+      p.apartmentId=state.activeApartmentId;
+      p.apartmentNumber=activeApartment()?.number||'';
+      p.fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, idx);
     });
     renderPhotoPreviews();
   }
@@ -2412,6 +2415,7 @@ const App = (() => {
         : []);
       const photoIds = [];
       for (const p of state.pendingPhotos) {
+        p.apartmentId=state.activeApartmentId;p.apartmentNumber=activeApartment()?.number||'';
         await Storage.savePhoto(p);
         photoIds.push(p.id);
       }
@@ -3147,12 +3151,12 @@ const App = (() => {
         const s = v === undefined || v === null ? '' : String(v);
         return /[",\r\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
-      const header = ['ID', 'Дата', 'Месяц', 'Счётчик', 'Текущее', 'Предыдущее', 'Расход', 'Тариф', 'Стоимость', 'Замена счётчика', 'Старый финальный'];
+      const header = ['Квартира', 'ID', 'Дата', 'Месяц', 'Счётчик', 'Текущее', 'Предыдущее', 'Расход', 'Тариф', 'Стоимость', 'Замена счётчика', 'Старый финальный'];
       const rows = state.readings.map((r) => [
-        r.id, r.date, r.month, r.meterType, r.currentValue, r.previousValue,
+        activeApartment()?.number || '', r.id, r.date, r.month, r.meterType, r.currentValue, r.previousValue,
         r.consumption, r.tariff, r.cost, r.isMeterReplaced ? 'да' : 'нет', r.oldFinalValue ?? ''
       ].map(csvCell).join(','));
-      downloadFile('\uFEFF' + [header.join(','), ...rows].join('\n'), `meter-control-readings-${localDateStr()}.csv`, 'text/csv;charset=utf-8');
+      downloadFile('\uFEFF' + [header.join(','), ...rows].join('\n'), `meter-control-${String(activeApartment()?.number||'apartment').replace(/[^a-z0-9_-]/gi,'_')}-readings-${localDateStr()}.csv`, 'text/csv;charset=utf-8');
     };
 
     document.getElementById('btnExportJson').onclick = async () => {
