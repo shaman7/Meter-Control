@@ -708,7 +708,8 @@ canvas {
 }
 .pwa-install-btn:active { transform: translateY(1px); }
 @media (max-width: 430px) {
-  .pwa-install-btn { padding: 6px 7px; font-size: .68rem; }
+  .pwa-install-btn { padding: 0; width: 28px; height: 28px; font-size: 0; }
+  .pwa-install-btn::after { content: '＋'; font-size: .9rem; }
 }
   </style>
 </head>
@@ -1022,6 +1023,10 @@ canvas {
   const installButton = document.getElementById('btnInstallApp');
   let installPrompt = null;
 
+  if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
+    installButton.hidden = true;
+  }
+
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     installPrompt = event;
@@ -1033,7 +1038,7 @@ canvas {
     if (!installPrompt) {
       const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
       alert(isIOS
-        ? 'Чтобы установить приложение на iPhone/iPad:\\n1. Откройте страницу в Safari.\\n2. Нажмите «Поделиться».\\n3. Выберите «На экран Домой».'
+        ? 'Чтобы установить приложение на iPhone/iPad:\n1. Откройте страницу в Safari.\n2. Нажмите «Поделиться».\n3. Выберите «На экран Домой».'
         : 'Откройте меню браузера и выберите «Установить Meter Control» или «Установить приложение». После первой загрузки приложение сможет работать без интернета.');
       return;
     }
