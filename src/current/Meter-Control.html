@@ -1254,14 +1254,17 @@ const Storage = (() => {
 
   async function exportAll() {
     const settings = await getSettings();
+    const apartments = await getApartments();
+    const activeApartmentId = await getActiveApartmentId();
+    const activeApartment = apartments.find((a) => a.id === activeApartmentId) || apartments[0];
     return {
       version: APP_VERSION,
       format: 'meter-control-backup',
-      apartments: await getApartments(),
-      activeApartmentId: await getActiveApartmentId(),
+      apartments,
+      activeApartmentId,
       exportedAt: new Date().toISOString(),
-      meters: await getMeters(),
-      tariffHistory: await getTariffHistory(),
+      meters: activeApartment?.meters || await getMeters(),
+      tariffHistory: activeApartment?.tariffHistory || await getTariffHistory(),
       settings: { ...settings, apiToken: '' },
       readings: await getAllReadings(),
       photos: await getAllPhotos()
@@ -1311,12 +1314,11 @@ const Storage = (() => {
     await inspectBackup(data);
     if (Array.isArray(data.apartments) && data.apartments.length) await saveApartments(data.apartments);
     if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
-    if (!Array.isArray(data.apartments) && data.meters && typeof data.meters === 'object') {
+    if (!Array.isArray(data.apartments) && (data.meters || Array.isArray(data.tariffHistory))) {
       const list=await getApartments();const active=await getActiveApartmentId();const apt=list.find(a=>a.id===active)||list[0];
-      if(apt){apt.meters=data.meters;if(Array.isArray(data.tariffHistory))apt.tariffHistory=data.tariffHistory;await saveApartments(list);}
-      else await saveMeters(data.meters);
+      if(apt){if(data.meters)apt.meters=data.meters;if(Array.isArray(data.tariffHistory))apt.tariffHistory=data.tariffHistory;await saveApartments(list);}
+      else {if(data.meters)await saveMeters(data.meters);if(Array.isArray(data.tariffHistory))await saveTariffHistory(data.tariffHistory);}
     }
-    if (Array.isArray(data.tariffHistory)) await saveTariffHistory(data.tariffHistory);
 
     if (data.settings && typeof data.settings === 'object') {
       const current = await getSettings();
@@ -1994,7 +1996,7 @@ const App = (() => {
   async function switchApartment(id){if(id===state.activeApartmentId)return;if((state.dirtyAdd||state.dirtySettings)&&!confirm("Есть несохранённые изменения. Переключить квартиру без сохранения?")){updateApartmentSelectors();return;}state.dirtyAdd=false;state.dirtySettings=false;clearAddForm(true);state.activeApartmentId=id;await loadApartmentData();showToast("Квартира переключена");}
   async function renderBackupFolderStatus(){const e=document.getElementById("backupFolderStatus");if(!e)return;const h=await Storage.getBackupDirectoryHandle().catch(()=>null);e.textContent=h?"Папка резервных копий выбрана":"Папка не выбрана";}
   async function chooseBackupFolder(){if(!window.showDirectoryPicker){showToast("Выбор папки не поддерживается этим браузером. Используй экспорт JSON.","error");return;}try{const h=await window.showDirectoryPicker({mode:"readwrite"});await Storage.setBackupDirectoryHandle(h);renderBackupFolderStatus();showToast("Папка выбрана");}catch(e){if(e.name!=="AbortError")showToast("Не удалось выбрать папку: "+e.message,"error");}}
-  async function saveBackupToFolder(){try{let h=await Storage.getBackupDirectoryHandle();if(!h){await chooseBackupFolder();h=await Storage.getBackupDirectoryHandle();if(!h)return;}let p=await h.queryPermission({mode:"readwrite"});if(p!=="granted")p=await h.requestPermission({mode:"readwrite"});if(p!=="granted"){showToast("Нет разрешения на запись","error");return;}const dump=await Storage.exportAll(),file=await h.getFileHandle("meter-control-backup-"+localDateStr()+".json",{create:true}),w=await file.createWritable();await w.write(JSON.stringify(dump,null,2));await w.close();showToast("Резервная копия сохранена");}catch(e){showToast("Не удалось сохранить: "+e.message,"error");}}
+  async function saveBackupToFolder(){try{let h=await Storage.getBackupDirectoryHandle();if(!h){showToast('Сначала выбери папку для резервных копий');return;}let p=await h.queryPermission({mode:"readwrite"});if(p!=="granted")p=await h.requestPermission({mode:"readwrite"});if(p!=="granted"){showToast("Нет разрешения на запись","error");return;}const dump=await Storage.exportAll(),file=await h.getFileHandle("meter-control-backup-"+localDateStr()+".json",{create:true}),w=await file.createWritable();await w.write(JSON.stringify(dump,null,2));await w.close();showToast("Резервная копия сохранена");}catch(e){showToast("Не удалось сохранить: "+e.message,"error");}}
 
   function renderDashboard() {
     const container = document.getElementById('metersCardsContainer');
