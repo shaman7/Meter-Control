@@ -29,6 +29,7 @@
 | v1.2.0 | [Открыть](releases/v1.2.0/Meter-Control-v1.2.0.html) |
 | v1.3.0 | [Открыть](releases/v1.3.0/Meter-Control-v1.3.0.html) |
 | v1.4.0 | [Открыть](releases/v1.4.0/Meter-Control-v1.4.0.html) |
+| v1.5.0 | [Открыть](releases/v1.5.0/Meter-Control-v1.5.0.html) |
 
 ## Быстрый запуск
 
