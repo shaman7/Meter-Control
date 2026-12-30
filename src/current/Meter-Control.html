@@ -223,6 +223,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .home-guide-actions { display:flex; flex-wrap:wrap; gap:7px; }
 .home-guide-actions .btn { flex:1 1 130px; }
 .backup-reminder { border-color: rgba(210,153,34,.5); }
+.apartment-card-actions .btn { flex:1 1 90px; }
 .backup-reminder p { color:var(--muted); font-size:.78rem; line-height:1.4; margin:5px 0 9px; }
 .history-empty { padding: 18px 12px; text-align: center; color: var(--muted); }
 
@@ -2037,7 +2038,7 @@ const App = (() => {
     state.settings=await Storage.getSettings();state.allReadings=await Storage.getAllReadings();state.apartments=await Storage.getApartments();
     if(!state.apartments.length){const id="apt_default",meters=await Storage.getMeters(),tariffs=await Storage.getTariffHistory();state.apartments=[{id,number:"Основная",name:"Основная квартира",meterTypes:Storage.METER_TYPES.slice(),meters,tariffHistory:tariffs,createdAt:new Date().toISOString()}];await Storage.saveApartments(state.apartments);for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=id;r.apartmentNumber="Основная";await Storage.saveReading(r);}}}
     else{const a0=state.apartments[0];for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=a0.id;r.apartmentNumber=a0.number||"";await Storage.saveReading(r);}}}
-    state.activeApartmentId=await Storage.getActiveApartmentId();if(!state.apartments.some(a=>a.id===state.activeApartmentId))state.activeApartmentId=state.apartments[0].id;await Storage.setActiveApartmentId(state.activeApartmentId);const apt=activeApartment();state.meters=apt.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=apt.tariffHistory||[];await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderBackupFolderStatus();
+    state.activeApartmentId=await Storage.getActiveApartmentId();if(!state.apartments.some(a=>a.id===state.activeApartmentId&&!a.archivedAt))state.activeApartmentId=(state.apartments.find(a=>!a.archivedAt)||state.apartments[0]).id;await Storage.setActiveApartmentId(state.activeApartmentId);const apt=activeApartment();state.meters=apt.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=apt.tariffHistory||[];await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderBackupFolderStatus();
     const monthStr = localMonthStr();
     const dateStr = localDateStr();
     document.getElementById('currentMonthLabel').textContent = `Период: ${monthStr} · ${activeApartment()?.name || ('Квартира ' + (activeApartment()?.number || ''))}`;
@@ -2058,8 +2059,54 @@ const App = (() => {
   function activeMeterTypes(){const a=activeApartment();return a&&Array.isArray(a.meterTypes)?a.meterTypes:Storage.METER_TYPES;}
   async function persistActiveApartment(){const a=activeApartment();if(!a)return;a.meters=JSON.parse(JSON.stringify(state.meters));a.tariffHistory=JSON.parse(JSON.stringify(state.tariffHistory));await Storage.saveApartments(state.apartments);}
   async function refreshActiveReadings(){state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);}
-  function updateApartmentSelectors(){const s=document.getElementById("activeApartmentSelect");if(s){s.innerHTML=state.apartments.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.number||a.name)+'</option>').join("");s.value=state.activeApartmentId||"";}const allowed=new Set(activeMeterTypes());["addMeterType","thMeter","filterMeter","statsMeter"].forEach(id=>{const e=document.getElementById(id);if(!e)return;Array.from(e.options).forEach(o=>{if(o.value!=="all"&&o.value!=="cost")o.disabled=!allowed.has(o.value);});if(e.value&&!allowed.has(e.value)&&e.value!=="all"&&e.value!=="cost")e.value=allowed.values().next().value||"";});}
-  function renderApartmentManager(){const w=document.getElementById("apartmentCards");if(!w)return;w.innerHTML="";state.apartments.forEach(a=>{const c=document.createElement("div");c.className="card";const active=a.id===state.activeApartmentId;const records=state.allReadings.filter(r=>r.apartmentId===a.id);const count=records.length;const types=a.meterTypes||[];const done=types.filter(t=>records.some(r=>r.meterType===t&&r.month===localMonthStr())).length;const last=records[0]?.date||"нет показаний";c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><button class="btn '+(active?"btn-success":"btn-secondary")+' btn-sm">'+(active?"Выбрана":"Открыть")+'</button>';c.querySelector("button").onclick=()=>{if(!active)switchApartment(a.id);};w.appendChild(c);});}
+  function updateApartmentSelectors(){const s=document.getElementById("activeApartmentSelect");if(s){s.innerHTML=state.apartments.filter(a=>!a.archivedAt).map(a=>'<option value="'+esc(a.id)+'">'+esc(a.number||a.name)+'</option>').join("");s.value=state.activeApartmentId||"";}const allowed=new Set(activeMeterTypes());["addMeterType","thMeter","filterMeter","statsMeter"].forEach(id=>{const e=document.getElementById(id);if(!e)return;Array.from(e.options).forEach(o=>{if(o.value!=="all"&&o.value!=="cost")o.disabled=!allowed.has(o.value);});if(e.value&&!allowed.has(e.value)&&e.value!=="all"&&e.value!=="cost")e.value=allowed.values().next().value||"";});}function renderApartmentManager(){const w=document.getElementById("apartmentCards");if(!w)return;w.innerHTML="";state.apartments.forEach(a=>{const c=document.createElement("div");c.className="card";const active=a.id===state.activeApartmentId;const records=state.allReadings.filter(r=>r.apartmentId===a.id);const count=records.length;const types=a.meterTypes||[];const done=types.filter(t=>records.some(r=>r.meterType===t&&r.month===localMonthStr())).length;const last=records[0]?.date||"нет показаний";c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><button class="btn '+(active?"btn-success":"btn-secondary")+' btn-sm">'+(active?"Выбрана":"Открыть")+'</button>';c.querySelector("button").onclick=()=>{if(!active)switchApartment(a.id);};w.appendChild(c);});}
+  function renderApartmentManager(){
+    const w=document.getElementById("apartmentCards");if(!w)return;w.innerHTML="";
+    const renderGroup=(title,items)=>{
+      if(!items.length)return;
+      const heading=document.createElement("h3");heading.className="section-title";heading.textContent=title;w.appendChild(heading);
+      items.forEach(a=>{
+        const c=document.createElement("div");c.className="card";
+        const active=a.id===state.activeApartmentId,archived=Boolean(a.archivedAt);
+        const records=state.allReadings.filter(r=>r.apartmentId===a.id),count=records.length,types=a.meterTypes||[];
+        const done=types.filter(t=>records.some(r=>r.meterType===t&&r.month===localMonthStr())).length,last=records[0]?.date||"нет показаний";
+        c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><div class="apartment-card-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn '+(active?'btn-success':'btn-secondary')+' btn-sm" data-apt-open '+(archived?'disabled':'')+'>'+(active?'Выбрана':'Открыть')+'</button><button class="btn btn-secondary btn-sm" data-apt-edit>Изменить</button>'+(archived?'<button class="btn btn-success btn-sm" data-apt-restore>Восстановить</button>':'<button class="btn btn-danger btn-sm" data-apt-archive '+(active?'disabled title="Сначала переключитесь на другую квартиру"':'')+'>В архив</button>')+'</div>';
+        c.querySelector('[data-apt-open]').onclick=()=>{if(!active&&!archived)switchApartment(a.id);};
+        c.querySelector('[data-apt-edit]').onclick=()=>editApartment(a.id);
+        c.querySelector('[data-apt-archive]')?.addEventListener('click',()=>archiveApartment(a.id));
+        c.querySelector('[data-apt-restore]')?.addEventListener('click',()=>restoreApartment(a.id));
+        w.appendChild(c);
+      });
+    };
+    renderGroup("Активные квартиры",state.apartments.filter(a=>!a.archivedAt));
+    renderGroup("Архив",state.apartments.filter(a=>a.archivedAt));
+    if(!state.apartments.length)w.textContent="Квартир пока нет.";
+  }
+  async function editApartment(id){
+    const a=state.apartments.find(x=>x.id===id);if(!a)return;
+    const number=prompt("Номер квартиры:",a.number||"");if(number===null)return;
+    const cleanNumber=number.trim();if(!cleanNumber){showToast("Номер квартиры не может быть пустым","error");return;}
+    if(state.apartments.some(x=>x.id!==id&&String(x.number).toLowerCase()===cleanNumber.toLowerCase())){showToast("Такой номер квартиры уже используется","error");return;}
+    const name=prompt("Название квартиры:",a.name||("Квартира "+cleanNumber));if(name===null)return;
+    a.number=cleanNumber;a.name=name.trim()||("Квартира "+cleanNumber);
+    await Storage.saveApartments(state.apartments);
+    for(const r of state.allReadings.filter(x=>x.apartmentId===id)){r.apartmentNumber=cleanNumber;await Storage.saveReading(r);}
+    await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderDashboard();
+    document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(activeApartment()?.name||("Квартира "+(activeApartment()?.number||"")));
+    showToast("Данные квартиры обновлены");
+  }
+  async function archiveApartment(id){
+    const a=state.apartments.find(x=>x.id===id);if(!a||a.id===state.activeApartmentId)return;
+    if(!confirm("Переместить квартиру «"+(a.name||a.number)+"» в архив? Показания и фотографии останутся в базе. Квартиру можно будет восстановить."))return;
+    a.archivedAt=new Date().toISOString();await Storage.saveApartments(state.apartments);
+    updateApartmentSelectors();renderApartmentManager();showToast("Квартира перемещена в архив");
+  }
+  async function restoreApartment(id){
+    const a=state.apartments.find(x=>x.id===id);if(!a)return;
+    if(state.apartments.some(x=>x.id!==id&&!x.archivedAt&&String(x.number).toLowerCase()===String(a.number).toLowerCase())){showToast("Номер уже используется активной квартирой. Сначала измените номер в архиве.","error");return;}
+    delete a.archivedAt;await Storage.saveApartments(state.apartments);
+    updateApartmentSelectors();renderApartmentManager();showToast("Квартира восстановлена");
+  }
   function startApartmentWizard(){wizardDraft={step:1,number:"",name:"",meterTypes:["water","gas","electricity"],initial:{},tariffs:{}};document.getElementById("apartmentWizardCard").classList.remove("hidden");renderApartmentWizard();}
   function renderApartmentWizard(){
     const root=document.getElementById("apartmentWizard");if(!root||!wizardDraft)return;const d=wizardDraft,names=["Номер квартиры","Типы счётчиков","Начальные показания","Проверка"];let body="";
