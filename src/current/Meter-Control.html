@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0d1117" />
-  <title>Meter Control v1.1.0</title>
+  <title>Meter Control v1.2.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -20,7 +20,8 @@
   --gas: #f0883e;
   --electricity: #e3b341;
   --water: #58a6ff;
-  --radius: 12px;
+  --radius: 14px;
+  --focus: rgba(88, 166, 255, 0.28);
 }
 
 * {
@@ -39,8 +40,16 @@ body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  font-size: 13px;
+  font-size: 14px;
 }
+
+button, input, select, textarea { font: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, label:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+button:disabled { cursor: not-allowed; opacity: .5; }
 
 .app-shell {
   max-width: 680px;
@@ -125,7 +134,7 @@ body {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 6px 8px;
+  padding: 10px 10px 14px;
 }
 
 .view { display: none; }
@@ -135,8 +144,8 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 8px 10px;
-  margin-bottom: 6px;
+  padding: 12px;
+  margin-bottom: 9px;
 }
 
 .total-card {
@@ -185,7 +194,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 6px 9px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -194,6 +203,15 @@ body {
 .meter-card.gas { border-left: 3px solid var(--gas); }
 .meter-card.electricity { border-left: 3px solid var(--electricity); }
 .meter-card.water { border-left: 3px solid var(--water); }
+.meter-card.is-complete { border-color: rgba(63, 185, 80, .5); }
+.meter-card.is-pending { border-color: rgba(210, 153, 34, .55); }
+.meter-month-status { font-size: .72rem; font-weight: 600; }
+.meter-month-status.complete { color: var(--success); }
+.meter-month-status.pending { color: var(--warning); }
+.dashboard-status { margin: 0 0 9px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: .82rem; line-height: 1.4; }
+.dashboard-status strong { color: var(--text); }
+.history-search { margin-bottom: 8px; }
+.history-empty { padding: 18px 12px; text-align: center; color: var(--muted); }
 
 .meter-head {
   display: flex;
@@ -255,8 +273,8 @@ body {
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 8px;
-  padding: 7px 9px;
-  font-size: 0.88rem;
+  padding: 10px 11px;
+  font-size: 0.95rem;
 }
 
 .input-lg {
@@ -497,7 +515,7 @@ canvas {
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  padding: 4px 2px calc(4px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 3px calc(6px + env(safe-area-inset-bottom, 0px));
   z-index: 30;
 }
 
@@ -508,8 +526,8 @@ canvas {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  font-size: 0.66rem;
+  gap: 3px;
+  font-size: 0.7rem;
   padding: 2px 0;
   cursor: pointer;
 }
@@ -674,7 +692,7 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.1.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.2.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
@@ -696,6 +714,7 @@ canvas {
           <div class="total-meta" id="totalMonthMeta">Обновлено: —</div>
         </div>
 
+        <div id="dashboardStatus" class="dashboard-status" aria-live="polite">Загрузка показаний…</div>
         <div class="meters-grid" id="metersCardsContainer"></div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -798,6 +817,7 @@ canvas {
       <section id="view-history" class="view">
         <div class="card">
           <h2 class="section-title">История показаний</h2>
+          <input type="search" id="historySearch" class="input history-search" placeholder="Поиск: дата, показание, счётчик…" aria-label="Поиск по истории показаний" />
           <div class="form-row">
             <select id="filterMeter" class="input">
               <option value="all">Все счётчики</option>
@@ -961,14 +981,14 @@ canvas {
   </div>
 
   <!-- Toast -->
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
 // === storage.js ===
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -1389,9 +1409,12 @@ const Calculations = (() => {
     if (currentValue < 0) {
       errors.push('Показание не может быть отрицательным.');
     }
-    if (!dateStr) {
-      errors.push('Не указана дата показания.');
-    } else if (month && dateStr.slice(0, 7) !== month) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      errors.push('Укажите корректную дату показания.');
+    }
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      errors.push('Укажите расчётный месяц.');
+    } else if (dateStr && dateStr.slice(0, 7) !== month) {
       warnings.push(`Дата (${dateStr}) не совпадает с выбранным расчётным месяцем (${month}).`);
     }
     if (!isReplaced && currentValue < prevValue) {
@@ -1914,6 +1937,7 @@ const App = (() => {
     const currentMonth = localMonthStr();
     const currency = esc(state.settings.currency || '₴');
     let totalCost = 0;
+    let missingCount = 0;
 
     ['gas', 'electricity', 'water'].forEach((type) => {
       const m = meterOf(type);
@@ -1922,10 +1946,12 @@ const App = (() => {
       const monthRecs = meterReadings.filter((r) => r.month === currentMonth);
       const monthConsumption = monthRecs.reduce((sum, r) => sum + numOr0(r.consumption), 0);
       const cost = monthRecs.reduce((sum, r) => sum + numOr0(r.cost), 0);
+      const hasCurrentMonth = monthRecs.length > 0;
+      if (!hasCurrentMonth) missingCount += 1;
       totalCost += cost;
 
       const card = document.createElement('div');
-      card.className = `meter-card ${type}`;
+      card.className = `meter-card ${type} ${hasCurrentMonth ? 'is-complete' : 'is-pending'}`;
       card.innerHTML = `
         <div class="meter-head">
           <span>${METER_ICONS[type]} ${esc(m.name)}</span>
@@ -1935,7 +1961,8 @@ const App = (() => {
         <div class="meter-meta">
           Обновлено: ${last ? esc(last.date) : 'нет записей'}<br>
           Расход: ${monthRecs.length ? monthConsumption.toFixed(2) : '0'} ${esc(m.unit)}<br>
-          Стоимость: ${cost.toFixed(2)} ${currency}
+          Стоимость: ${cost.toFixed(2)} ${currency}<br>
+          <span class="meter-month-status ${hasCurrentMonth ? 'complete' : 'pending'}">${hasCurrentMonth ? '✓ Показание за месяц внесено' : '• Ожидает показания за месяц'}</span>
         </div>
         <div class="meter-actions">
           <button class="btn btn-secondary btn-sm" data-hist="${type}">История</button>
@@ -1945,6 +1972,10 @@ const App = (() => {
       container.appendChild(card);
     });
 
+    const dashboardStatus = document.getElementById('dashboardStatus');
+    if (dashboardStatus) dashboardStatus.innerHTML = missingCount
+      ? `<strong>${missingCount} из 3 счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
+      : `<strong>Все показания внесены</strong> за ${esc(currentMonth)}. Данные сохранены локально.`;
     document.getElementById('totalMonthCost').textContent = `${totalCost.toFixed(2)} ${state.settings.currency || '₴'}`;
     const latestDate = state.readings[0]?.date || '—';
     document.getElementById('totalMonthMeta').textContent = `Последнее обновление: ${latestDate}`;
@@ -2306,6 +2337,10 @@ const App = (() => {
     btn.disabled = true;
 
     try {
+      const previousReading = state.editingId ? state.readings.find((r) => r.id === state.editingId) : null;
+      const previousPhotoIds = new Set(previousReading
+        ? (Array.isArray(previousReading.photoIds) && previousReading.photoIds.length ? previousReading.photoIds : (previousReading.photoId ? [previousReading.photoId] : []))
+        : []);
       const photoIds = [];
       for (const p of state.pendingPhotos) {
         await Storage.savePhoto(p);
@@ -2333,6 +2368,9 @@ const App = (() => {
       };
 
       await Storage.saveReading(reading);
+      for (const oldPhotoId of previousPhotoIds) {
+        if (!photoIds.includes(oldPhotoId)) await Storage.deletePhoto(oldPhotoId);
+      }
       const photosToSend = state.settings.aiConsent ? state.pendingPhotos : [];
       await Storage.addToQueue({
         id: `q_${reading.id}`,
@@ -2374,10 +2412,16 @@ const App = (() => {
     yearSel.value = years.includes(prevYear) ? prevYear : 'all';
     const fYear = yearSel.value;
 
+    const search = (document.getElementById('historySearch')?.value || '').trim().toLocaleLowerCase('ru');
     const list = state.readings.filter((r) => {
       if (fMeter !== 'all' && r.meterType !== fMeter) return false;
       if (fMonth && r.month !== fMonth) return false;
       if (fYear !== 'all' && !String(r.month || '').startsWith(fYear)) return false;
+      if (search) {
+        const m = meterOf(r.meterType);
+        const haystack = [m.name, r.date, r.month, r.currentValue, r.previousValue, r.consumption, r.cost, r.tariff].join(' ').toLocaleLowerCase('ru');
+        if (!haystack.includes(search)) return false;
+      }
       return true;
     });
 
@@ -2385,7 +2429,7 @@ const App = (() => {
     container.innerHTML = '';
 
     if (list.length === 0) {
-      container.innerHTML = '<div class="card">Записей пока нет.</div>';
+      container.innerHTML = `<div class="card history-empty">${search || fMeter !== 'all' || fMonth || fYear !== 'all' ? 'По заданным фильтрам ничего не найдено.' : 'Записей пока нет.'}</div>`;
       return;
     }
 
@@ -2877,7 +2921,17 @@ const App = (() => {
       if (d) document.getElementById('addMonth').value = d.slice(0, 7);
       updateVerifyCalc();
     };
-    document.getElementById('addMonth').onchange = () => { refreshPendingPhotoNames(); updateVerifyCalc(); };
+    document.getElementById('addMonth').onchange = () => {
+      const month = document.getElementById('addMonth').value;
+      const dateInput = document.getElementById('addDate');
+      if (/^\d{4}-\d{2}$/.test(month) && (!dateInput.value || dateInput.value.slice(0, 7) !== month)) {
+        const day = dateInput.value ? Number(dateInput.value.slice(8, 10)) : 1;
+        const [year, mon] = month.split('-').map(Number);
+        const lastDay = new Date(year, mon, 0).getDate();
+        dateInput.value = `${month}-${String(Math.min(Math.max(day, 1), lastDay)).padStart(2, '0')}`;
+      }
+      refreshPendingPhotoNames(); updateVerifyCalc();
+    };
     document.getElementById('verifyValue').oninput = () => { state.dirtyAdd = true; updateDirtyBadges(); updateVerifyCalc(); };
     document.getElementById('isMeterReplaced').onchange = updateVerifyCalc;
     document.getElementById('btnRunOcr').onclick = runOcr;
@@ -2888,10 +2942,12 @@ const App = (() => {
     document.getElementById('filterMeter').onchange = renderHistory;
     document.getElementById('filterMonth').onchange = renderHistory;
     document.getElementById('filterYear').onchange = renderHistory;
+    document.getElementById('historySearch').oninput = renderHistory;
     document.getElementById('btnResetFilters').onclick = () => {
       document.getElementById('filterMeter').value = 'all';
       document.getElementById('filterMonth').value = '';
       document.getElementById('filterYear').value = 'all';
+      document.getElementById('historySearch').value = '';
       renderHistory();
     };
 
