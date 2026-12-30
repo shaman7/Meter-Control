@@ -2191,12 +2191,16 @@ const App = (() => {
     });
   }
 
+  function safeLocalGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
+  function safeLocalSet(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
+  function safeLocalRemove(key) { try { localStorage.removeItem(key); } catch (_) {} }
+
   function renderHomeGuidance() {
     const guide = document.getElementById('homeGuide');
     const reminder = document.getElementById('backupReminder');
     if (!guide || !reminder) return;
     const aptId = state.activeApartmentId || 'default';
-    const dismissed = localStorage.getItem('meterControlGuideDismissed:' + aptId) === '1';
+    const dismissed = safeLocalGet('meterControlGuideDismissed:' + aptId) === '1';
     const hasReadings = state.readings.length > 0;
     if (!hasReadings && !dismissed) {
       guide.classList.remove('hidden');
@@ -2204,16 +2208,16 @@ const App = (() => {
       document.getElementById('guideAddReading').onclick = () => switchView('add');
       document.getElementById('guideSettings').onclick = () => switchView('settings');
       document.getElementById('guideApartments').onclick = () => switchView('apartments');
-      document.getElementById('guideDismiss').onclick = () => { localStorage.setItem('meterControlGuideDismissed:' + aptId, '1'); renderHomeGuidance(); };
+      document.getElementById('guideDismiss').onclick = () => { safeLocalSet('meterControlGuideDismissed:' + aptId, '1'); renderHomeGuidance(); };
     } else { guide.classList.add('hidden'); guide.innerHTML = ''; }
-    const lastBackup = Number(localStorage.getItem('meterControlLastBackupAt') || 0);
-    const snoozeUntil = Number(localStorage.getItem('meterControlBackupSnoozeUntil') || 0);
+    const lastBackup = Number(safeLocalGet('meterControlLastBackupAt') || 0);
+    const snoozeUntil = Number(safeLocalGet('meterControlBackupSnoozeUntil') || 0);
     const due = hasReadings && Date.now() - lastBackup > 30 * 86400000 && Date.now() > snoozeUntil;
     if (due) {
       reminder.classList.remove('hidden');
       reminder.innerHTML = '<h2 class="section-title">Резервная копия</h2><p>В базе есть сохранённые показания. Создайте JSON-копию, чтобы перенести данные на другое устройство или восстановить их при необходимости.</p><div class="home-guide-actions"><button class="btn btn-primary" id="guideBackupNow">Сохранить копию</button><button class="btn btn-secondary" id="guideBackupLater">Напомнить через неделю</button></div>';
       document.getElementById('guideBackupNow').onclick = () => document.getElementById('btnExportJson').click();
-      document.getElementById('guideBackupLater').onclick = () => { localStorage.setItem('meterControlBackupSnoozeUntil', String(Date.now() + 7 * 86400000)); renderHomeGuidance(); };
+      document.getElementById('guideBackupLater').onclick = () => { safeLocalSet('meterControlBackupSnoozeUntil', String(Date.now() + 7 * 86400000)); renderHomeGuidance(); };
     } else { reminder.classList.add('hidden'); reminder.innerHTML = ''; }
   }
   function renderPhotoPreviews() {
@@ -3321,8 +3325,8 @@ const App = (() => {
       try {
         const dump = await Storage.exportAll();
         downloadFile(JSON.stringify(dump, null, 2), `meter-control-backup-${localDateStr()}.json`, 'application/json');
-        localStorage.setItem('meterControlLastBackupAt', String(Date.now()));
-        localStorage.removeItem('meterControlBackupSnoozeUntil');
+        safeLocalSet('meterControlLastBackupAt', String(Date.now()));
+        safeLocalRemove('meterControlBackupSnoozeUntil');
         renderHomeGuidance();
       } catch (err) { showToast('Не удалось создать резервную копию', 'error'); }
     };
