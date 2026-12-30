@@ -1312,7 +1312,11 @@ const Storage = (() => {
 
   async function importAll(data) {
     await inspectBackup(data);
-    if (Array.isArray(data.apartments) && data.apartments.length) await saveApartments(data.apartments);
+    if (Array.isArray(data.apartments) && data.apartments.length) {
+      const current=await getApartments();const merged=new Map(current.map(a=>[a.id,a]));
+      data.apartments.forEach(a=>{if(a&&a.id)merged.set(a.id,a);});
+      await saveApartments(Array.from(merged.values()));
+    }
     if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
     if (!Array.isArray(data.apartments) && (data.meters || Array.isArray(data.tariffHistory))) {
       const list=await getApartments();const active=await getActiveApartmentId();const apt=list.find(a=>a.id===active)||list[0];
