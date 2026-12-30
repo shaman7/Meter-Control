@@ -2386,7 +2386,7 @@ const App = (() => {
     renderPhotoPreviews();
     updateVerifyCalc();
     if (failed > 0) showToast(`Не удалось обработать файлов: ${failed}`, 'error');
-    if(smartCapturePending&&state.pendingPhotos.length){smartCapturePending=false;if(state.settings.gasUrl&&state.settings.aiConsent)await runSmartOcr();else showToast('Фото добавлено. Для автоопределения настройте OCR или выберите тип вручную.');}
+    if(smartCapturePending){smartCapturePending=false;if(state.pendingPhotos.length){if(state.settings.gasUrl&&state.settings.aiConsent)await runSmartOcr();else showToast('Фото добавлено. Для автоопределения настройте OCR или выберите тип вручную.');}else showToast('Не удалось обработать фото. Попробуйте ещё раз.','error');}
   }
 
   function updateVerifyCalc() {
