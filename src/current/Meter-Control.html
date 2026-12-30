@@ -2342,7 +2342,7 @@ const App = (() => {
         if (Array.isArray(editingReading.photoIds)) editingReading.photoIds.forEach((id) => excludePhotoIds.add(id));
       }
       existingHashes = new Set(
-        existingPhotos.filter((p) => !excludePhotoIds.has(p.id)).map((p) => p.hash).filter(Boolean)
+        existingPhotos.filter((p) => !excludePhotoIds.has(p.id) && p.purpose !== 'meter-profile').map((p) => p.hash).filter(Boolean)
       );
     } catch (err) {}
 
