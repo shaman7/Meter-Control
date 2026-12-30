@@ -1,5 +1,5 @@
 /**
- * Google Apps Script backend for Meter Control v1.1.0
+ * Google Apps Script backend for Meter Control v1.4.0
  * Поддерживает: ping, syncReading, deleteReading, ocr
  *
  * Script Properties:
@@ -14,7 +14,7 @@ const SHEET_NAME = 'Readings';
 const HEADERS = [
   'ID', 'Date', 'Month', 'MeterType', 'CurrentValue', 'PreviousValue',
   'Consumption', 'Tariff', 'Cost', 'IsMeterReplaced', 'OldFinalValue',
-  'PhotoUrl', 'Status', 'UpdatedAt'
+  'PhotoUrl', 'Status', 'UpdatedAt', 'ApartmentId', 'ApartmentNumber'
 ];
 
 function jsonOut(obj) {
@@ -35,6 +35,16 @@ function getSheet() {
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_NAME);
     sheet.appendRow(HEADERS);
+  } else {
+    // Добавляем новые колонки в существующую таблицу, не меняя старые данные.
+    const lastCol = Math.max(sheet.getLastColumn(), HEADERS.length);
+    const current = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    ['ApartmentId', 'ApartmentNumber'].forEach((name) => {
+      if (current.indexOf(name) < 0) {
+        const col = sheet.getLastColumn() + 1;
+        sheet.getRange(1, col).setValue(name);
+      }
+    });
   }
   return sheet;
 }
@@ -75,7 +85,8 @@ function handleSyncReading(payload) {
     r.id, r.date, r.month, r.meterType, r.currentValue, r.previousValue,
     r.consumption, r.tariff, r.cost, r.isMeterReplaced ? 'да' : 'нет',
     r.oldFinalValue === null || r.oldFinalValue === undefined ? '' : r.oldFinalValue,
-    photoUrl, r.status || '', new Date().toISOString()
+    photoUrl, r.status || '', new Date().toISOString(),
+    r.apartmentId || '', r.apartmentNumber || ''
   ];
   const existingRow = findRowById(sheet, r.id);
   if (existingRow > 0) {
@@ -131,7 +142,7 @@ function doPost(e) {
       return jsonOut({ ok: false, error: 'Неверный токен доступа' });
     }
     const action = body.action || '';
-    if (action === 'ping') return jsonOut({ ok: true, version: '1.1.0' });
+    if (action === 'ping') return jsonOut({ ok: true, version: '1.4.0' });
     if (action === 'syncReading') return handleSyncReading(body.payload);
     if (action === 'deleteReading') return handleDeleteReading(body.payload);
     if (action === 'ocr') return handleOcr(body);

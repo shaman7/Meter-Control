@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0d1117" />
-  <title>Meter Control v1.2.0</title>
+  <title>Meter Control v1.4.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -358,6 +358,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .photo-thumb .remove-photo { right: 3px; }
 .photo-thumb .rotate-photo { left: 3px; }
 
+.crop-selection { position:absolute; border:2px solid #3fb950; background:rgba(63,185,80,.16); box-shadow:0 0 0 9999px rgba(0,0,0,.28); pointer-events:none; z-index:4; }
+.crop-selection.hidden { display:none !important; }
+
 .tariff-list {
   display: flex;
   flex-direction: column;
@@ -514,7 +517,7 @@ canvas {
   backdrop-filter: blur(10px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   padding: 6px 3px calc(6px + env(safe-area-inset-bottom, 0px));
   z-index: 30;
 }
@@ -692,10 +695,11 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.2.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.4.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
+        <select id="activeApartmentSelect" class="input" style="max-width:125px;padding:5px 6px;font-size:.72rem;"><option>Квартира</option></select>
         <div class="sync-badge" id="syncStatusBadge" title="Статус синхронизации">
           <span class="dot offline" id="syncDot"></span>
           <span id="syncText">Локально</span>
@@ -727,6 +731,7 @@ canvas {
         </div>
       </section>
 
+      <section id="view-apartments" class="view"><div class="card"><h2 class="section-title">Мои квартиры</h2><p class="hint">У каждой квартиры отдельные счётчики, тарифы, показания и история.</p><div id="apartmentCards"></div><button class="btn btn-primary btn-block" id="btnStartApartmentWizard">＋ Создать квартиру</button></div><div class="card hidden" id="apartmentWizardCard"><div id="apartmentWizard"></div></div></section>
       <!-- ADD / PHOTO / OCR -->
       <section id="view-add" class="view">
         <div class="card">
@@ -930,6 +935,7 @@ canvas {
           <div class="info-box" style="margin-top:8px;">Строки обновляются по уникальному ID записи, дубли не создаются.</div>
         </div>
 
+        <div class="card"><h2 class="section-title">Папка резервных копий</h2><p class="hint">Основная база остаётся в IndexedDB браузера. Выбери папку для ручного сохранения JSON-копий всех квартир.</p><div id="backupFolderStatus" class="info-box">Папка не выбрана</div><div class="form-row"><button class="btn btn-secondary" id="btnChooseBackupFolder">Выбрать папку</button><button class="btn btn-primary" id="btnSaveBackupFolder">Сохранить копию</button></div><p class="hint">Если браузер не поддерживает выбор папки, используй экспорт JSON ниже.</p></div>
         <div class="card">
           <h2 class="section-title">Резервное копирование и экспорт</h2>
           <div class="form-row">
@@ -950,6 +956,7 @@ canvas {
     <!-- Bottom Navigation -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-view="dashboard"><span>🏠</span><small>Главная</small></button>
+      <button class="nav-btn" data-view="apartments"><span>🏢</span><small>Квартиры</small></button>
       <button class="nav-btn" data-view="add"><span>➕</span><small>Добавить</small></button>
       <button class="nav-btn" data-view="history"><span>📜</span><small>История</small></button>
       <button class="nav-btn" data-view="stats"><span>📊</span><small>Аналитика</small></button>
@@ -963,6 +970,7 @@ canvas {
       <button class="modal-close" id="btnCloseModal" aria-label="Закрыть" style="z-index:2;">×</button>
       <div class="modal-img-wrap" id="modalImgWrap">
         <img id="modalImage" alt="Фото счётчика" />
+        <div id="cropSelection" class="crop-selection hidden"></div>
       </div>
       <div class="modal-zoom-bar" style="flex-wrap:wrap;">
         <button class="btn btn-secondary btn-sm" id="btnZoomOut" title="Уменьшить">−</button>
@@ -970,6 +978,9 @@ canvas {
         <button class="btn btn-secondary btn-sm" id="btnZoomIn" title="Увеличить">+</button>
         <button class="btn btn-secondary btn-sm" id="btnZoomReset" title="Сбросить масштаб">Сброс</button>
         <button class="btn btn-secondary btn-sm" id="btnModalRotate" title="Повернуть на 90°">↻</button>
+        <button class="btn btn-secondary btn-sm" id="btnModalSelectCrop" title="Выделить область с цифрами">▣ Цифры</button>
+        <button class="btn btn-success btn-sm" id="btnModalApplyCrop" disabled title="Использовать выделенную область для OCR">Применить</button>
+        <button class="btn btn-secondary btn-sm" id="btnModalResetCrop" title="Сбросить область для OCR">Сброс</button>
         <button class="btn btn-success btn-sm" id="btnModalCropSave" style="flex:1 1 auto;min-width:116px;" title="Обрезать по текущей области просмотра и сохранить">✂ Сохранить кадр</button>
       </div>
       <div class="modal-footer">
@@ -988,7 +999,7 @@ canvas {
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.4.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -1132,6 +1143,12 @@ const Storage = (() => {
     return tx('kv', 'readwrite', (s) => s.put({ key, value }));
   }
 
+  async function getApartments(){const v=await getKV('apartments',[]);return Array.isArray(v)?v:[];}
+  async function saveApartments(v){return setKV('apartments',Array.isArray(v)?v:[]);}
+  async function getActiveApartmentId(){return getKV('activeApartmentId',null);}
+  async function setActiveApartmentId(v){return setKV('activeApartmentId',v);}
+  async function getBackupDirectoryHandle(){return getKV('backupDirectoryHandle',null);}
+  async function setBackupDirectoryHandle(v){return setKV('backupDirectoryHandle',v);}
   async function getMeters() {
     return mergeMeters(await getKV('meters', null));
   }
@@ -1237,12 +1254,17 @@ const Storage = (() => {
 
   async function exportAll() {
     const settings = await getSettings();
+    const apartments = await getApartments();
+    const activeApartmentId = await getActiveApartmentId();
+    const activeApartment = apartments.find((a) => a.id === activeApartmentId) || apartments[0];
     return {
       version: APP_VERSION,
       format: 'meter-control-backup',
+      apartments,
+      activeApartmentId,
       exportedAt: new Date().toISOString(),
-      meters: await getMeters(),
-      tariffHistory: await getTariffHistory(),
+      meters: activeApartment?.meters || await getMeters(),
+      tariffHistory: activeApartment?.tariffHistory || await getTariffHistory(),
       settings: { ...settings, apiToken: '' },
       readings: await getAllReadings(),
       photos: await getAllPhotos()
@@ -1253,7 +1275,7 @@ const Storage = (() => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('файл не содержит объект резервной копии');
     }
-    const known = ['meters', 'tariffHistory', 'settings', 'readings', 'photos'];
+    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos'];
     if (!known.some((k) => k in data)) {
       throw new Error('в файле нет данных Meter Control');
     }
@@ -1290,8 +1312,17 @@ const Storage = (() => {
 
   async function importAll(data) {
     await inspectBackup(data);
-    if (data.meters && typeof data.meters === 'object') await saveMeters(data.meters);
-    if (Array.isArray(data.tariffHistory)) await saveTariffHistory(data.tariffHistory);
+    if (Array.isArray(data.apartments) && data.apartments.length) {
+      const current=await getApartments();const merged=new Map(current.map(a=>[a.id,a]));
+      data.apartments.forEach(a=>{if(a&&a.id)merged.set(a.id,a);});
+      await saveApartments(Array.from(merged.values()));
+    }
+    if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
+    if (!Array.isArray(data.apartments) && (data.meters || Array.isArray(data.tariffHistory))) {
+      const list=await getApartments();const active=await getActiveApartmentId();const apt=list.find(a=>a.id===active)||list[0];
+      if(apt){if(data.meters)apt.meters=data.meters;if(Array.isArray(data.tariffHistory))apt.tariffHistory=data.tariffHistory;await saveApartments(list);}
+      else {if(data.meters)await saveMeters(data.meters);if(Array.isArray(data.tariffHistory))await saveTariffHistory(data.tariffHistory);}
+    }
 
     if (data.settings && typeof data.settings === 'object') {
       const current = await getSettings();
@@ -1309,7 +1340,8 @@ const Storage = (() => {
         seen.add(r.id);
         const date = typeof r.date === 'string' ? r.date : '';
         if (!date) continue;
-        await saveReading({ ...r, month: r.month || date.slice(0, 7) });
+        const fallbackId=r.apartmentId||data.activeApartmentId||(await getActiveApartmentId());
+        await saveReading({ ...r, apartmentId:fallbackId, month:r.month||date.slice(0,7) });
       }
     }
 
@@ -1332,6 +1364,12 @@ const Storage = (() => {
     saveTariffHistory,
     getSettings,
     saveSettings,
+    getApartments,
+    saveApartments,
+    getActiveApartmentId,
+    setActiveApartmentId,
+    getBackupDirectoryHandle,
+    setBackupDirectoryHandle,
     getAllReadings,
     getReading,
     saveReading,
@@ -1804,6 +1842,9 @@ const App = (() => {
   let state = {
     meters: {},
     tariffHistory: [],
+    apartments: [],
+    activeApartmentId: null,
+    allReadings: [],
     settings: {},
     readings: [],
     pendingPhotos: [],
@@ -1821,6 +1862,10 @@ const App = (() => {
   let modalPanX = 0;
   let modalPanY = 0;
   let modalRot = 0;
+  let cropMode = false;
+  let modalCropRect = null;
+  let cropPointerStart = null;
+  let wizardDraft = null;
 
   const METER_ICONS = { gas: '🔥', electricity: '⚡', water: '💧' };
 
@@ -1880,6 +1925,7 @@ const App = (() => {
     target.classList.add('active');
     document.querySelector(`.nav-btn[data-view="${viewName}"]`)?.classList.add('active');
     if (viewName === 'stats') renderStats();
+    if (viewName === 'apartments') renderApartmentManager();
     if (viewName === 'history') renderHistory();
     if (viewName === 'add') updateVerifyCalc();
     const _m = document.querySelector('.app-main'); if (_m) _m.scrollTop = 0;
@@ -1911,25 +1957,50 @@ const App = (() => {
 
   async function loadAll() {
     await Storage.openDB();
-    state.meters = await Storage.getMeters();
-    state.tariffHistory = await Storage.getTariffHistory();
-    state.settings = await Storage.getSettings();
-    state.readings = await Storage.getAllReadings();
-
+    state.settings=await Storage.getSettings();state.allReadings=await Storage.getAllReadings();state.apartments=await Storage.getApartments();
+    if(!state.apartments.length){const id="apt_default",meters=await Storage.getMeters(),tariffs=await Storage.getTariffHistory();state.apartments=[{id,number:"Основная",name:"Основная квартира",meterTypes:Storage.METER_TYPES.slice(),meters,tariffHistory:tariffs,createdAt:new Date().toISOString()}];await Storage.saveApartments(state.apartments);for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=id;r.apartmentNumber="Основная";await Storage.saveReading(r);}}}
+    else{const a0=state.apartments[0];for(const r of state.allReadings){if(!r.apartmentId){r.apartmentId=a0.id;r.apartmentNumber=a0.number||"";await Storage.saveReading(r);}}}
+    state.activeApartmentId=await Storage.getActiveApartmentId();if(!state.apartments.some(a=>a.id===state.activeApartmentId))state.activeApartmentId=state.apartments[0].id;await Storage.setActiveApartmentId(state.activeApartmentId);const apt=activeApartment();state.meters=apt.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=apt.tariffHistory||[];await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderBackupFolderStatus();
     const monthStr = localMonthStr();
     const dateStr = localDateStr();
-    document.getElementById('currentMonthLabel').textContent = `Период: ${monthStr}`;
+    document.getElementById('currentMonthLabel').textContent = `Период: ${monthStr} · ${activeApartment()?.name || ('Квартира ' + (activeApartment()?.number || ''))}`;
     const addDate = document.getElementById('addDate');
     const addMonth = document.getElementById('addMonth');
     if (!addDate.value) addDate.value = dateStr;
     if (!addMonth.value) addMonth.value = monthStr;
 
-    renderDashboard();
+    updateApartmentSelectors();renderApartmentManager();renderDashboard();
     renderSettings();
     updateVerifyCalc();
     updateDirtyBadges();
     Sync.processQueue(updateSyncBadge);
   }
+
+
+  function activeApartment(){return state.apartments.find(a=>a.id===state.activeApartmentId)||null;}
+  function activeMeterTypes(){const a=activeApartment();return a&&Array.isArray(a.meterTypes)?a.meterTypes:Storage.METER_TYPES;}
+  async function persistActiveApartment(){const a=activeApartment();if(!a)return;a.meters=JSON.parse(JSON.stringify(state.meters));a.tariffHistory=JSON.parse(JSON.stringify(state.tariffHistory));await Storage.saveApartments(state.apartments);}
+  async function refreshActiveReadings(){state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);}
+  function updateApartmentSelectors(){const s=document.getElementById("activeApartmentSelect");if(s){s.innerHTML=state.apartments.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.number||a.name)+'</option>').join("");s.value=state.activeApartmentId||"";}const allowed=new Set(activeMeterTypes());["addMeterType","thMeter","filterMeter","statsMeter"].forEach(id=>{const e=document.getElementById(id);if(!e)return;Array.from(e.options).forEach(o=>{if(o.value!=="all"&&o.value!=="cost")o.disabled=!allowed.has(o.value);});if(e.value&&!allowed.has(e.value)&&e.value!=="all"&&e.value!=="cost")e.value=allowed.values().next().value||"";});}
+  function renderApartmentManager(){const w=document.getElementById("apartmentCards");if(!w)return;w.innerHTML="";state.apartments.forEach(a=>{const c=document.createElement("div");c.className="card";const active=a.id===state.activeApartmentId;const records=state.allReadings.filter(r=>r.apartmentId===a.id);const count=records.length;const types=a.meterTypes||[];const done=types.filter(t=>records.some(r=>r.meterType===t&&r.month===localMonthStr())).length;const last=records[0]?.date||"нет показаний";c.innerHTML='<strong>'+esc(a.name||("Квартира "+a.number))+'</strong><div class="hint">№ '+esc(a.number)+' · '+types.length+' счётчика · '+count+' записей</div><div class="hint">За месяц: '+done+'/'+types.length+' · последнее показание: '+esc(last)+'</div><button class="btn '+(active?"btn-success":"btn-secondary")+' btn-sm">'+(active?"Выбрана":"Открыть")+'</button>';c.querySelector("button").onclick=()=>{if(!active)switchApartment(a.id);};w.appendChild(c);});}
+  function startApartmentWizard(){wizardDraft={step:1,number:"",name:"",meterTypes:["water","gas","electricity"],initial:{},tariffs:{}};document.getElementById("apartmentWizardCard").classList.remove("hidden");renderApartmentWizard();}
+  function renderApartmentWizard(){
+    const root=document.getElementById("apartmentWizard");if(!root||!wizardDraft)return;const d=wizardDraft,names=["Номер квартиры","Типы счётчиков","Начальные показания","Проверка"];let body="";
+    if(d.step===1)body='<label>Номер квартиры</label><input id="wizNumber" class="input input-lg" maxlength="32" placeholder="Например, 12" value="'+esc(d.number)+'"/><label style="display:block;margin-top:8px;">Название (необязательно)</label><input id="wizName" class="input" maxlength="60" placeholder="Например, Дом родителей" value="'+esc(d.name)+'"/>';
+    if(d.step===2)body='<p class="hint">Выбери установленные счётчики.</p>'+[{id:"water",n:"💧 Вода"},{id:"gas",n:"🔥 Газ"},{id:"electricity",n:"⚡ Электричество"}].map(m=>'<label style="display:flex;gap:8px;padding:10px;margin:6px 0;background:var(--bg);border:1px solid var(--border);border-radius:9px;"><input type="checkbox" data-wmeter="'+m.id+'" '+(d.meterTypes.includes(m.id)?"checked":"")+'/> '+m.n+'</label>').join("");
+    if(d.step===3)body=d.meterTypes.map(t=>{const m=Storage.DEFAULT_METERS[t];return '<div class="card"><strong>'+m.name+' · '+m.unit+'</strong><div class="form-row"><div class="form-group"><label>Начальное показание</label><input class="input" type="number" min="0" step="0.001" data-winitial="'+t+'" value="'+(d.initial[t]??0)+'"/></div><div class="form-group"><label>Тариф (₴)</label><input class="input" type="number" min="0" step="0.01" data-wtariff="'+t+'" value="'+(d.tariffs[t]??m.tariff)+'"/></div></div></div>';}).join("")+'<p class="hint">Начальное показание станет точкой отсчёта расхода.</p>';
+    if(d.step===4)body='<div class="info-box">Квартира: <strong>'+esc(d.name||("Квартира "+d.number))+'</strong><br>Номер: <strong>'+esc(d.number)+'</strong><br>Счётчики: <strong>'+d.meterTypes.map(t=>Storage.DEFAULT_METERS[t].name).join(", ")+'</strong><br>Начальные показания: '+d.meterTypes.map(t=>Storage.DEFAULT_METERS[t].name+": "+(d.initial[t]??0)).join(" · ")+'</div>';
+    root.innerHTML='<div style="display:flex;justify-content:space-between;"><h2 class="section-title">Создание квартиры</h2><button id="wCancel" class="btn btn-secondary btn-sm">Отмена</button></div><div style="display:flex;gap:4px;margin:10px 0;">'+names.map((x,i)=>'<div style="height:5px;flex:1;background:'+(i<d.step?"var(--success)":"var(--surface-2)")+'"></div>').join("")+'</div><p class="hint">Шаг '+d.step+' из 4 · '+names[d.step-1]+'</p>'+body+'<div class="form-row" style="margin-top:12px;">'+(d.step>1?'<button id="wBack" class="btn btn-secondary">Назад</button>':'<span></span>')+'<button id="wNext" class="btn btn-primary">'+(d.step===4?"Создать квартиру":"Далее")+'</button></div>';
+    root.querySelector("#wCancel").onclick=()=>{wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");};root.querySelector("#wBack")?.addEventListener("click",()=>{d.step--;renderApartmentWizard();});
+    root.querySelectorAll("[data-wmeter]").forEach(e=>e.onchange=()=>{const t=e.dataset.wmeter;d.meterTypes=e.checked?[...new Set([...d.meterTypes,t])]:d.meterTypes.filter(x=>x!==t);});
+    root.querySelector("#wNext").onclick=async()=>{if(d.step===1){d.number=root.querySelector("#wizNumber").value.trim();d.name=root.querySelector("#wizName").value.trim();if(!d.number){showToast("Укажи номер квартиры","error");return;}if(state.apartments.some(a=>String(a.number).toLowerCase()===d.number.toLowerCase())){showToast("Такой номер квартиры уже есть","error");return;}}if(d.step===2&&!d.meterTypes.length){showToast("Выбери хотя бы один счётчик","error");return;}if(d.step===3){for(const e of root.querySelectorAll("[data-winitial]")){const v=Number(e.value);if(e.value.trim()===""||!Number.isFinite(v)||v<0){showToast("Проверь начальные показания","error");return;}d.initial[e.dataset.winitial]=v;}for(const e of root.querySelectorAll("[data-wtariff]")){const v=Number(e.value);if(e.value.trim()===""||!Number.isFinite(v)||v<0){showToast("Проверь тарифы","error");return;}d.tariffs[e.dataset.wtariff]=v;}}if(d.step<4){d.step++;renderApartmentWizard();}else await finishApartmentWizard();};
+  }
+  async function finishApartmentWizard(){const d=wizardDraft,id="apt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));Storage.METER_TYPES.forEach(t=>{meters[t].active=d.meterTypes.includes(t);if(meters[t].active){meters[t].initialReading=Number(d.initial[t]||0);meters[t].tariff=Number(d.tariffs[t]??meters[t].tariff);}});const a={id,number:d.number,name:d.name||("Квартира "+d.number),meterTypes:d.meterTypes.slice(),meters,tariffHistory:[],createdAt:new Date().toISOString()};state.apartments.push(a);await Storage.saveApartments(state.apartments);state.activeApartmentId=id;await Storage.setActiveApartmentId(id);wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");await loadApartmentData();showToast("Квартира создана");switchView("dashboard",true);}
+  async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
+  async function switchApartment(id){if(id===state.activeApartmentId)return;if((state.dirtyAdd||state.dirtySettings)&&!confirm("Есть несохранённые изменения. Переключить квартиру без сохранения?")){updateApartmentSelectors();return;}state.dirtyAdd=false;state.dirtySettings=false;clearAddForm(true);state.activeApartmentId=id;await loadApartmentData();showToast("Квартира переключена");}
+  async function renderBackupFolderStatus(){const e=document.getElementById("backupFolderStatus");if(!e)return;const h=await Storage.getBackupDirectoryHandle().catch(()=>null);e.textContent=h?"Папка резервных копий выбрана":"Папка не выбрана";}
+  async function chooseBackupFolder(){if(!window.showDirectoryPicker){showToast("Выбор папки не поддерживается этим браузером. Используй экспорт JSON.","error");return;}try{const h=await window.showDirectoryPicker({mode:"readwrite"});await Storage.setBackupDirectoryHandle(h);renderBackupFolderStatus();showToast("Папка выбрана");}catch(e){if(e.name!=="AbortError")showToast("Не удалось выбрать папку: "+e.message,"error");}}
+  async function saveBackupToFolder(){try{let h=await Storage.getBackupDirectoryHandle();if(!h){showToast('Сначала выбери папку для резервных копий');return;}let p=await h.queryPermission({mode:"readwrite"});if(p!=="granted")p=await h.requestPermission({mode:"readwrite"});if(p!=="granted"){showToast("Нет разрешения на запись","error");return;}const dump=await Storage.exportAll(),file=await h.getFileHandle("meter-control-backup-"+localDateStr()+".json",{create:true}),w=await file.createWritable();await w.write(JSON.stringify(dump,null,2));await w.close();showToast("Резервная копия сохранена");}catch(e){showToast("Не удалось сохранить: "+e.message,"error");}}
 
   function renderDashboard() {
     const container = document.getElementById('metersCardsContainer');
@@ -1939,7 +2010,7 @@ const App = (() => {
     let totalCost = 0;
     let missingCount = 0;
 
-    ['gas', 'electricity', 'water'].forEach((type) => {
+    activeMeterTypes().forEach((type) => {
       const m = meterOf(type);
       const meterReadings = state.readings.filter((r) => r.meterType === type);
       const last = meterReadings[0];
@@ -1974,7 +2045,7 @@ const App = (() => {
 
     const dashboardStatus = document.getElementById('dashboardStatus');
     if (dashboardStatus) dashboardStatus.innerHTML = missingCount
-      ? `<strong>${missingCount} из 3 счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
+      ? `<strong>${missingCount} из ${activeMeterTypes().length} счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
       : `<strong>Все показания внесены</strong> за ${esc(currentMonth)}. Данные сохранены локально.`;
     document.getElementById('totalMonthCost').textContent = `${totalCost.toFixed(2)} ${state.settings.currency || '₴'}`;
     const latestDate = state.readings[0]?.date || '—';
@@ -1986,6 +2057,7 @@ const App = (() => {
         switchView('add');
       };
     });
+    renderApartmentManager();
     container.querySelectorAll('[data-hist]').forEach((btn) => {
       btn.onclick = () => {
         document.getElementById('filterMeter').value = btn.dataset.hist;
@@ -2028,6 +2100,7 @@ const App = (() => {
           btn.disabled = true;
           const rotated = await Camera.rotateImage(p.dataUrl, 90);
           p.dataUrl = rotated;
+          delete p.ocrDataUrl;
           p.hash = await Camera.computeHash(rotated);
           state.dirtyAdd = true;
           updateDirtyBadges();
@@ -2078,10 +2151,11 @@ const App = (() => {
 
         const used = new Set(state.pendingPhotos.map((p) => p.fileName));
         let index = state.pendingPhotos.length;
-        let fileName = Camera.buildFileName(month, meterType, index);
+        const aptPrefix=String(activeApartment()?.number||'apartment').replace(/[^a-z0-9_-]/gi,'_');
+        let fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, index);
         while (used.has(fileName)) {
           index += 1;
-          fileName = Camera.buildFileName(month, meterType, index);
+          fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, index);
         }
 
         state.pendingPhotos.push({
@@ -2089,6 +2163,8 @@ const App = (() => {
           dataUrl,
           hash,
           fileName,
+          apartmentId: state.activeApartmentId,
+          apartmentNumber: activeApartment()?.number || '',
           duplicate
         });
       } catch (err) {
@@ -2188,7 +2264,8 @@ const App = (() => {
     const prev = Calculations.getPreviousReading(meterType, dateStr, state.readings, meterOf(meterType), state.editingId);
 
     try {
-      const res = await Recognition.recognize(state.pendingPhotos[0].dataUrl, meterType, state.settings, prev);
+      const firstPhoto = state.pendingPhotos[0];
+      const res = await Recognition.recognize(firstPhoto.ocrDataUrl || firstPhoto.dataUrl, meterType, state.settings, prev);
       const value = normalizeOcrValue(res && res.value);
       const conf = Math.round((numOr0(res && res.confidence)) * 100);
       if (value !== null) {
@@ -2212,8 +2289,11 @@ const App = (() => {
   function refreshPendingPhotoNames() {
     const meterType = document.getElementById('addMeterType').value;
     const month = document.getElementById('addMonth').value || localMonthStr();
+    const aptPrefix=String(activeApartment()?.number||'apartment').replace(/[^a-z0-9_-]/gi,'_');
     state.pendingPhotos.forEach((p, idx) => {
-      p.fileName = Camera.buildFileName(month, meterType, idx);
+      p.apartmentId=state.activeApartmentId;
+      p.apartmentNumber=activeApartment()?.number||'';
+      p.fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, idx);
     });
     renderPhotoPreviews();
   }
@@ -2268,7 +2348,7 @@ const App = (() => {
   async function recalculateMeterChain(meterType) {
     const all = await Storage.getAllReadings();
     const chain = all
-      .filter((r) => r.meterType === meterType)
+      .filter((r) => r.apartmentId === state.activeApartmentId && r.meterType === meterType)
       .sort((a, b) => {
         if (a.date !== b.date) return a.date < b.date ? -1 : 1;
         const ca = a.createdAt || '';
@@ -2343,12 +2423,15 @@ const App = (() => {
         : []);
       const photoIds = [];
       for (const p of state.pendingPhotos) {
+        p.apartmentId=state.activeApartmentId;p.apartmentNumber=activeApartment()?.number||'';
         await Storage.savePhoto(p);
         photoIds.push(p.id);
       }
 
       const reading = {
         id: state.editingId || `rec_${Date.now()}_${Camera.uuid().slice(0, 8)}`,
+        apartmentId: state.activeApartmentId,
+        apartmentNumber: activeApartment()?.number || '',
         date: dateStr,
         month,
         meterType,
@@ -2380,7 +2463,7 @@ const App = (() => {
 
       await recalculateMeterChain(meterType);
       clearAddForm(true);
-      state.readings = await Storage.getAllReadings();
+      state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
       renderDashboard();
       updateVerifyCalc();
       showToast('Показание сохранено!');
@@ -2481,7 +2564,7 @@ const App = (() => {
         try {
           await Storage.deleteReadingCascade(reading);
           await recalculateMeterChain(reading.meterType);
-          state.readings = await Storage.getAllReadings();
+          state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
           renderHistory();
           renderDashboard();
           Sync.processQueue(updateSyncBadge);
@@ -2527,6 +2610,11 @@ const App = (() => {
     const p = modalPhotos[modalIndex];
     if (!p) return;
     document.getElementById('modalImage').src = p.dataUrl;
+    cropMode = false; modalCropRect = null;
+    document.getElementById('cropSelection').classList.add('hidden');
+    document.getElementById('btnModalSelectCrop').classList.remove('btn-success');
+    document.getElementById('btnModalSelectCrop').textContent = '▣ Цифры';
+    document.getElementById('btnModalApplyCrop').disabled = true;
     const caption = document.getElementById('modalCaption');
     caption.textContent = modalPhotos.length > 1 ? `${modalIndex + 1} из ${modalPhotos.length} · ${p.fileName || ''}` : (p.fileName || '');
     const multi = modalPhotos.length > 1;
@@ -2546,6 +2634,7 @@ const App = (() => {
     document.getElementById('photoModal').classList.add('hidden');
     document.getElementById('modalImage').removeAttribute('src');
     modalPhotos = []; modalIndex = 0; modalIsPending = false;
+    cropMode = false; modalCropRect = null; cropPointerStart = null;
     resetModalZoom();
   }
 
@@ -2559,6 +2648,7 @@ const App = (() => {
     const dist = (p1, p2) => Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY);
 
     wrap.addEventListener('pointerdown', (e) => {
+      if (cropMode) return;
       wrap.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, e);
       if (pointers.size === 1) {
@@ -2574,6 +2664,7 @@ const App = (() => {
     });
 
     wrap.addEventListener('pointermove', (e) => {
+      if (cropMode) return;
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, e);
       if (pointers.size === 1 && lastPan && modalZoom > 1) {
@@ -2599,7 +2690,20 @@ const App = (() => {
     };
     wrap.addEventListener('pointerup', endPtr);
     wrap.addEventListener('pointercancel', endPtr);
-    wrap.addEventListener('wheel', (e) => { e.preventDefault(); setModalZoom(modalZoom + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
+    wrap.addEventListener('wheel', (e) => { if (cropMode) return; e.preventDefault(); setModalZoom(modalZoom + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
+
+    const img = document.getElementById('modalImage'), selection = document.getElementById('cropSelection');
+    const getPoint = (e) => { const r=img.getBoundingClientRect(); return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}; };
+    const paint = () => {
+      if (!modalCropRect || !img.naturalWidth) { selection.classList.add('hidden'); return; }
+      const r=img.getBoundingClientRect(), w=wrap.getBoundingClientRect();
+      selection.style.left=`${r.left-w.left+modalCropRect.x*r.width}px`; selection.style.top=`${r.top-w.top+modalCropRect.y*r.height}px`;
+      selection.style.width=`${modalCropRect.w*r.width}px`; selection.style.height=`${modalCropRect.h*r.height}px`;
+      selection.classList.remove('hidden'); document.getElementById('btnModalApplyCrop').disabled=modalCropRect.w<.015||modalCropRect.h<.015;
+    };
+    wrap.addEventListener('pointerdown', (e) => { if(!cropMode||e.target!==img)return; e.preventDefault(); wrap.setPointerCapture(e.pointerId); const p=getPoint(e); cropPointerStart=p; modalCropRect={x:p.x,y:p.y,w:0,h:0}; paint(); });
+    wrap.addEventListener('pointermove', (e) => { if(!cropMode||!cropPointerStart)return; const p=getPoint(e),x=Math.min(cropPointerStart.x,p.x),y=Math.min(cropPointerStart.y,p.y); modalCropRect={x,y,w:Math.abs(p.x-cropPointerStart.x),h:Math.abs(p.y-cropPointerStart.y)}; paint(); });
+    const endCrop=()=>{cropPointerStart=null;}; wrap.addEventListener('pointerup',endCrop); wrap.addEventListener('pointercancel',endCrop); window.addEventListener('resize',paint);
   }
 
   function renderStats() {
@@ -2636,7 +2740,7 @@ const App = (() => {
     const wrap = document.getElementById('meterSettingsContainer');
     wrap.innerHTML = '';
     const currency = esc(state.settings.currency || '₴');
-    ['gas', 'electricity', 'water'].forEach((type) => {
+    activeMeterTypes().forEach((type) => {
       const m = meterOf(type);
       const div = document.createElement('div');
       div.className = 'card';
@@ -2681,7 +2785,7 @@ const App = (() => {
   function renderTariffHistory() {
     const listEl = document.getElementById('tariffHistoryList');
     if (!listEl) return;
-    const items = (state.tariffHistory || []).slice().sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
+    const items = (state.tariffHistory || []).filter(x=>activeMeterTypes().includes(x.meterType)).slice().sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
     if (!items.length) {
       listEl.innerHTML = '<div style="font-size:0.75rem;color:var(--muted);">История тарифов пока пуста.</div>';
       return;
@@ -2701,9 +2805,9 @@ const App = (() => {
         const realIdx = state.tariffHistory.indexOf(item);
         if (realIdx >= 0) {
           state.tariffHistory.splice(realIdx, 1);
-          await Storage.saveTariffHistory(state.tariffHistory);
+          await persistActiveApartment();
           await recalculateMeterChain(item.meterType);
-          state.readings = await Storage.getAllReadings();
+          state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
           renderTariffHistory();
           renderDashboard();
           updateVerifyCalc();
@@ -2724,9 +2828,9 @@ const App = (() => {
     }
     if (!Array.isArray(state.tariffHistory)) state.tariffHistory = [];
     state.tariffHistory.push({ meterType, tariff: tariffVal, startDate, endDate: '' });
-    await Storage.saveTariffHistory(state.tariffHistory);
+    await persistActiveApartment();
     await recalculateMeterChain(meterType);
-    state.readings = await Storage.getAllReadings();
+    state.readings = (await Storage.getAllReadings()).filter(r=>r.apartmentId===state.activeApartmentId);
     document.getElementById('thTariff').value = '';
     renderTariffHistory();
     renderDashboard();
@@ -2737,7 +2841,7 @@ const App = (() => {
   async function copyReadingsSummary() {
     const currentMonth = localMonthStr();
     const lines = [];
-    ['gas', 'electricity', 'water'].forEach((type) => {
+    activeMeterTypes().forEach((type) => {
       const m = meterOf(type);
       const last = state.readings.filter((r) => r.meterType === type)[0];
       if (last) lines.push(`${m.name}: ${formatReadingValue(last.currentValue)} ${m.unit}`);
@@ -2809,11 +2913,10 @@ const App = (() => {
     state.tariffHistory = updatedTariffHistory;
     state.settings = newSettings;
 
-    await Storage.saveMeters(state.meters);
-    await Storage.saveTariffHistory(state.tariffHistory);
+    await persistActiveApartment();
     await Storage.saveSettings(state.settings);
     for (const t of changedTypes) await recalculateMeterChain(t);
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
     state.dirtySettings = false;
     renderSettings();
     renderDashboard();
@@ -2834,7 +2937,7 @@ const App = (() => {
   async function forceSync() {
     if (!state.settings.gasUrl) { showToast('Сначала укажите Web App URL и сохраните настройки', 'error'); return; }
     const res = await Sync.processQueue(updateSyncBadge);
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
     if (document.getElementById('view-history').classList.contains('active')) renderHistory();
     if (res.status === 'online') showToast(res.synced ? `Синхронизировано записей: ${res.synced}` : 'Все данные уже синхронизированы');
     else if (res.status === 'offline') showToast('Нет подключения к интернету', 'error');
@@ -2857,7 +2960,7 @@ const App = (() => {
       await Storage.addToQueue({ id: `q_${r.id}`, action: 'syncReading', payload: { reading: r, photos: photosPayload } });
     }
     const res = await Sync.processQueue(updateSyncBadge);
-    state.readings = await Storage.getAllReadings();
+    state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
     if (res.status === 'online') showToast(`Отправлено в таблицу: ${res.synced || 0}`);
     else showToast('Часть записей осталась в очереди', 'error');
   }
@@ -2909,6 +3012,10 @@ const App = (() => {
     }
 
     document.querySelectorAll('.nav-btn').forEach((btn) => { btn.onclick = () => switchView(btn.dataset.view); });
+    document.getElementById('activeApartmentSelect').onchange=(e)=>switchApartment(e.target.value);
+    document.getElementById('btnStartApartmentWizard').onclick=startApartmentWizard;
+    document.getElementById('btnChooseBackupFolder').onclick=chooseBackupFolder;
+    document.getElementById('btnSaveBackupFolder').onclick=saveBackupToFolder;
     document.getElementById('btnQuickAdd').onclick = () => switchView('add');
     document.getElementById('btnCopyReadings').onclick = copyReadingsSummary;
 
@@ -2971,12 +3078,34 @@ const App = (() => {
     document.getElementById('btnZoomIn').onclick = () => setModalZoom(modalZoom + 0.5);
     document.getElementById('btnZoomOut').onclick = () => setModalZoom(modalZoom - 0.5);
     document.getElementById('btnZoomReset').onclick = resetModalZoom;
+    document.getElementById('btnModalSelectCrop').onclick = () => {
+      cropMode=!cropMode; cropPointerStart=null;
+      const b=document.getElementById('btnModalSelectCrop'); b.classList.toggle('btn-success',cropMode); b.textContent=cropMode?'Выделите цифры':'▣ Цифры';
+      document.getElementById('modalImgWrap').style.cursor=cropMode?'crosshair':'';
+      if(!cropMode){modalCropRect=null;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalApplyCrop').disabled=true;}
+      else{modalZoom=1;modalPanX=0;modalPanY=0;modalRot=0;applyModalTransform();}
+    };
+    document.getElementById('btnModalResetCrop').onclick = () => {
+      const p=modalPhotos[modalIndex]; if(p) delete p.ocrDataUrl; modalCropRect=null;cropMode=false;
+      document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalApplyCrop').disabled=true;
+      document.getElementById('btnModalSelectCrop').classList.remove('btn-success');document.getElementById('btnModalSelectCrop').textContent='▣ Цифры';document.getElementById('modalImgWrap').style.cursor='';
+      showToast('Для OCR будет использовано всё фото');
+    };
+    document.getElementById('btnModalApplyCrop').onclick = () => {
+      const p=modalPhotos[modalIndex],img=document.getElementById('modalImage'); if(!p||!img.naturalWidth||!modalCropRect||modalCropRect.w<.015||modalCropRect.h<.015)return;
+      try{const sx=Math.round(modalCropRect.x*img.naturalWidth),sy=Math.round(modalCropRect.y*img.naturalHeight),sw=Math.max(1,Math.round(modalCropRect.w*img.naturalWidth)),sh=Math.max(1,Math.round(modalCropRect.h*img.naturalHeight));
+      const c=document.createElement('canvas');c.width=Math.min(sw,1600);c.height=Math.max(1,Math.round(sh*c.width/sw));
+      c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);p.ocrDataUrl=c.toDataURL('image/jpeg',.92);
+      cropMode=false;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalSelectCrop').classList.remove('btn-success');document.getElementById('btnModalSelectCrop').textContent='▣ Цифры';document.getElementById('modalImgWrap').style.cursor='';showToast('Фрагмент выбран для OCR. Оригинал фото сохранён.');
+      }catch(err){showToast('Не удалось подготовить фрагмент для OCR','error');}
+    };
     document.getElementById('btnModalRotate').onclick = async () => {
       const p = modalPhotos[modalIndex];
       if (!p) return;
       try {
         const rotated = await Camera.rotateImage(p.dataUrl, 90);
         p.dataUrl = rotated;
+        delete p.ocrDataUrl;
         p.hash = await Camera.computeHash(rotated);
         modalRot = 0;
         if (modalIsPending) { state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); }
@@ -3030,12 +3159,12 @@ const App = (() => {
         const s = v === undefined || v === null ? '' : String(v);
         return /[",\r\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
-      const header = ['ID', 'Дата', 'Месяц', 'Счётчик', 'Текущее', 'Предыдущее', 'Расход', 'Тариф', 'Стоимость', 'Замена счётчика', 'Старый финальный'];
+      const header = ['Квартира', 'ID', 'Дата', 'Месяц', 'Счётчик', 'Текущее', 'Предыдущее', 'Расход', 'Тариф', 'Стоимость', 'Замена счётчика', 'Старый финальный'];
       const rows = state.readings.map((r) => [
-        r.id, r.date, r.month, r.meterType, r.currentValue, r.previousValue,
+        activeApartment()?.number || '', r.id, r.date, r.month, r.meterType, r.currentValue, r.previousValue,
         r.consumption, r.tariff, r.cost, r.isMeterReplaced ? 'да' : 'нет', r.oldFinalValue ?? ''
       ].map(csvCell).join(','));
-      downloadFile('\uFEFF' + [header.join(','), ...rows].join('\n'), `meter-control-readings-${localDateStr()}.csv`, 'text/csv;charset=utf-8');
+      downloadFile('\uFEFF' + [header.join(','), ...rows].join('\n'), `meter-control-${String(activeApartment()?.number||'apartment').replace(/[^a-z0-9_-]/gi,'_')}-readings-${localDateStr()}.csv`, 'text/csv;charset=utf-8');
     };
 
     document.getElementById('btnExportJson').onclick = async () => {
