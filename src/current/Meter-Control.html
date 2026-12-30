@@ -2119,6 +2119,54 @@ const App = (() => {
     root.querySelectorAll("[data-wmeter]").forEach(e=>e.onchange=()=>{const t=e.dataset.wmeter;d.meterTypes=e.checked?[...new Set([...d.meterTypes,t])]:d.meterTypes.filter(x=>x!==t);});
     root.querySelector("#wNext").onclick=async()=>{if(d.step===1){d.number=root.querySelector("#wizNumber").value.trim();d.name=root.querySelector("#wizName").value.trim();if(!d.number){showToast("Укажи номер квартиры","error");return;}if(state.apartments.some(a=>String(a.number).toLowerCase()===d.number.toLowerCase())){showToast("Такой номер квартиры уже есть","error");return;}}if(d.step===2&&!d.meterTypes.length){showToast("Выбери хотя бы один счётчик","error");return;}if(d.step===3){for(const e of root.querySelectorAll("[data-winitial]")){const v=Number(e.value);if(e.value.trim()===""||!Number.isFinite(v)||v<0){showToast("Проверь начальные показания","error");return;}d.initial[e.dataset.winitial]=v;}for(const e of root.querySelectorAll("[data-wtariff]")){const v=Number(e.value);if(e.value.trim()===""||!Number.isFinite(v)||v<0){showToast("Проверь тарифы","error");return;}d.tariffs[e.dataset.wtariff]=v;}}if(d.step<4){d.step++;renderApartmentWizard();}else await finishApartmentWizard();};
   }
+
+  async function openMeterProfileSetup(apartmentId){
+    const a=state.apartments.find(x=>x.id===apartmentId);if(!a||a.archivedAt)return;
+    const card=document.getElementById("meterProfileSetupCard"),root=document.getElementById("meterProfileSetup");if(!card||!root)return;
+    card.classList.remove("hidden");
+    const labels={gas:"Газ",water:"Вода",electricity:"Электричество"};
+    root.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 class="section-title">Эталонные фото · '+esc(a.name||("Квартира "+a.number))+'</h2><button class="btn btn-secondary btn-sm" id="btnCloseMeterProfiles">Закрыть</button></div><p class="hint">Добавьте фото каждого счётчика. Фото хранится локально и включается в JSON-резервную копию. Заводской номер можно указать для дополнительной проверки.</p><div id="meterProfileRows"></div>';
+    root.querySelector("#btnCloseMeterProfiles").onclick=()=>card.classList.add("hidden");
+    const rows=root.querySelector("#meterProfileRows");
+    for(const type of (a.meterTypes||[])){
+      const profile=(a.meterProfiles||{})[type]||{};
+      let photo=null;if(profile.photoId)photo=await Storage.getPhoto(profile.photoId).catch(()=>null);
+      const row=document.createElement("div");row.className="card";
+      row.innerHTML='<strong>'+labels[type]+'</strong>'+(photo&&photo.dataUrl?'<img src="'+photo.dataUrl+'" alt="Эталон '+labels[type]+'" style="display:block;width:100%;max-height:170px;object-fit:contain;border-radius:8px;margin:8px 0;background:var(--bg)"/>':'<div class="info-box">Эталонное фото ещё не добавлено</div>')+'<label class="hint" style="display:block;margin:8px 0 4px">Заводской номер (необязательно)</label><input class="input" data-profile-serial="'+type+'" maxlength="64" placeholder="Номер на корпусе" value="'+esc(profile.serial||'')+'"/><label class="btn btn-secondary btn-block" style="margin-top:8px">📷 '+(photo?'Заменить фото':'Сфотографировать счётчик')+'<input type="file" accept="image/*" capture="environment" data-profile-file="'+type+'" hidden/></label><button class="btn btn-primary btn-block" data-profile-save="'+type+'" style="margin-top:6px" '+(!photo?'disabled':'')+'>Сохранить профиль</button><p class="hint" data-profile-status="'+type+'">'+(photo?'Фото сохранено':'Сначала добавьте фото')+'</p>';
+      rows.appendChild(row);
+      const fileInput=row.querySelector('[data-profile-file="'+type+'"]'),saveBtn=row.querySelector('[data-profile-save="'+type+'"]'),status=row.querySelector('[data-profile-status="'+type+'"]');
+      let prepared=null;
+      fileInput.onchange=async()=>{const file=fileInput.files&&fileInput.files[0];fileInput.value='';if(!file)return;try{status.textContent='Обработка фото…';const dataUrl=await Camera.compressImage(file);prepared={id:'profile_'+Camera.uuid(),dataUrl,hash:await Camera.computeHash(dataUrl),fileName:'meter-profile-'+a.number+'-'+type+'.jpg',purpose:'meter-profile',meterType:type,apartmentId:a.id,apartmentNumber:a.number,createdAt:new Date().toISOString()};let img=row.querySelector('img');if(!img){img=document.createElement('img');img.style.cssText='display:block;width:100%;max-height:170px;object-fit:contain;border-radius:8px;margin:8px 0;background:var(--bg)';row.insertBefore(img,row.children[1]);}img.src=dataUrl;img.alt='Эталон '+labels[type];saveBtn.disabled=false;status.textContent='Фото готово. Нажмите «Сохранить профиль».';}catch(e){status.textContent='Не удалось обработать фото: '+e.message;showToast('Ошибка обработки фото','error');}};
+      saveBtn.onclick=async()=>{try{saveBtn.disabled=true;const serial=row.querySelector('[data-profile-serial="'+type+'"]').value.trim();let photoId=profile.photoId||null;if(prepared){await Storage.savePhoto(prepared);photoId=prepared.id;if(profile.photoId&&profile.photoId!==photoId){const old=await Storage.getPhoto(profile.photoId).catch(()=>null);if(old&&old.purpose==='meter-profile')await Storage.deletePhoto(profile.photoId);}}a.meterProfiles=a.meterProfiles||{};a.meterProfiles[type]={photoId:photoId,serial:serial,hash:prepared?prepared.hash:(profile.hash||''),updatedAt:new Date().toISOString()};await Storage.saveApartments(state.apartments);prepared=null;status.textContent='Профиль сохранён';showToast(labels[type]+': профиль сохранён');renderApartmentManager();}catch(e){saveBtn.disabled=false;status.textContent='Ошибка сохранения: '+e.message;showToast('Не удалось сохранить профиль','error');}};
+    }
+  }
+
+  async function runSmartOcr(){
+    const btn=document.getElementById('btnSmartOcr'),box=document.getElementById('ocrStatusBox');
+    if(!state.pendingPhotos.length){showToast('Сначала добавьте фото счётчика','error');return;}
+    if(!state.settings.gasUrl||!state.settings.aiConsent){showToast('Для автоопределения настройте OCR и разрешите отправку фото в настройках','error');return;}
+    const types=activeMeterTypes();if(!types.length){showToast('В квартире нет активных счётчиков','error');return;}
+    btn.disabled=true;document.getElementById('btnRunOcr').disabled=true;box.classList.remove('hidden');box.textContent='Проверяем фото по '+types.length+' типам счётчиков…';
+    const photo=state.pendingPhotos[0],dateStr=document.getElementById('addDate').value,results=[];
+    try{
+      for(const type of types){
+        const prev=Calculations.getPreviousReading(type,dateStr,state.readings,meterOf(type));
+        try{const r=await Recognition.recognize(photo.ocrDataUrl||photo.dataUrl,type,state.settings,prev);results.push({type:type,value:normalizeOcrValue(r&&r.value),confidence:Math.round(numOr0(r&&r.confidence)*100)});}
+        catch(e){results.push({type:type,value:null,confidence:0,error:e.message});}
+      }
+      results.sort((a,b)=>b.confidence-a.confidence);
+      const best=results[0],second=results[1],gap=best?best.confidence-(second?second.confidence:0):0;
+      const apply=(c)=>{if(!c||c.value===null)return;document.getElementById('addMeterType').value=c.type;document.getElementById('verifyValue').value=c.value;state.dirtyAdd=true;updateDirtyBadges();refreshPendingPhotoNames();updateVerifyCalc();box.textContent='Предположение: '+meterOf(c.type).name+' · '+c.value+' · уверенность OCR '+c.confidence+'%. Проверьте результат перед сохранением.';};
+      if(best&&best.value!==null&&best.confidence>=70&&(types.length===1||gap>=12)){apply(best);showToast('Предположительно определён: '+meterOf(best.type).name);}
+      else{
+        box.innerHTML='<strong>Тип не определён уверенно. Выберите подходящий результат:</strong><div id="smartOcrCandidates" style="display:grid;gap:6px;margin-top:8px"></div>';
+        const list=box.querySelector('#smartOcrCandidates');
+        results.forEach(c=>{const b=document.createElement('button');b.type='button';b.className='btn btn-secondary btn-block';b.textContent=meterOf(c.type).name+' — '+(c.value===null?'нет результата':c.value+' · '+c.confidence+'%');b.disabled=c.value===null;b.onclick=()=>apply(c);list.appendChild(b);});
+        const manual=document.createElement('button');manual.type='button';manual.className='btn btn-secondary btn-block';manual.textContent='Выбрать тип вручную';manual.onclick=()=>{box.textContent='Выберите тип счётчика в поле выше и проверьте показание.';};list.appendChild(manual);
+      }
+    }finally{btn.disabled=state.pendingPhotos.length===0;document.getElementById('btnRunOcr').disabled=state.pendingPhotos.length===0;}
+  }
+
   async function finishApartmentWizard(){const d=wizardDraft,id="apt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));Storage.METER_TYPES.forEach(t=>{meters[t].active=d.meterTypes.includes(t);if(meters[t].active){meters[t].initialReading=Number(d.initial[t]||0);meters[t].tariff=Number(d.tariffs[t]??meters[t].tariff);}});const a={id,number:d.number,name:d.name||("Квартира "+d.number),meterTypes:d.meterTypes.slice(),meters,tariffHistory:[],createdAt:new Date().toISOString()};state.apartments.push(a);await Storage.saveApartments(state.apartments);state.activeApartmentId=id;await Storage.setActiveApartmentId(id);wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");await loadApartmentData();showToast("Квартира создана");switchView("dashboard",true);}
   async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
   async function switchApartment(id){if(id===state.activeApartmentId)return;if((state.dirtyAdd||state.dirtySettings)&&!confirm("Есть несохранённые изменения. Переключить квартиру без сохранения?")){updateApartmentSelectors();return;}state.dirtyAdd=false;state.dirtySettings=false;clearAddForm(true);state.activeApartmentId=id;await loadApartmentData();showToast("Квартира переключена");}
@@ -2272,6 +2320,7 @@ const App = (() => {
       };
     });
     document.getElementById('btnRunOcr').disabled = state.pendingPhotos.length === 0;
+    const smartButton=document.getElementById('btnSmartOcr');if(smartButton)smartButton.disabled=state.pendingPhotos.length===0;
   }
 
   async function handleFiles(fileList) {
@@ -3196,6 +3245,7 @@ const App = (() => {
     document.getElementById('verifyValue').oninput = () => { state.dirtyAdd = true; updateDirtyBadges(); updateVerifyCalc(); };
     document.getElementById('isMeterReplaced').onchange = updateVerifyCalc;
     document.getElementById('btnRunOcr').onclick = runOcr;
+    document.getElementById('btnSmartOcr').onclick = runSmartOcr;
     document.getElementById('btnConfirmSave').onclick = saveConfirmedReading;
     document.getElementById('btnCancelEdit').onclick = () => { clearAddForm(true); switchView('history', true); };
     document.getElementById('btnClearForm').onclick = () => { clearAddForm(true); showToast('Форма очищена'); };
