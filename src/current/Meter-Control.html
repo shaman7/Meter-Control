@@ -3251,7 +3251,6 @@ const App = (() => {
     document.getElementById('verifyValue').oninput = () => { state.dirtyAdd = true; updateDirtyBadges(); updateVerifyCalc(); };
     document.getElementById('isMeterReplaced').onchange = updateVerifyCalc;
     document.getElementById('btnRunOcr').onclick = runOcr;
-    document.getElementById('btnSmartOcr').onclick = runSmartOcr;
     document.getElementById('btnConfirmSave').onclick = saveConfirmedReading;
     document.getElementById('btnCancelEdit').onclick = () => { clearAddForm(true); switchView('history', true); };
     document.getElementById('btnClearForm').onclick = () => { clearAddForm(true); showToast('Форма очищена'); };
