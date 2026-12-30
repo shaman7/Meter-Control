@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "Meter Control",
+  "short_name": "Meter Control",
+  "description": "Учёт показаний счётчиков газа, электричества и воды",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "categories": ["utilities", "finance"],
+  "icons": [
+    {
+      "src": "./icons/meter-control.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
