@@ -11,7 +11,7 @@
 - `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш.
 - `releases/` — архив версий приложения.
 - `backend/GoogleAppsScript.gs` — backend для Google Sheets, Drive и OCR.
-- `docs/` — архитектура, настройка и описание реализации.
+- `docs/` — архитектура, настройка и описание реализации; [профили счётчиков v1.7.0](docs/METER-PROFILES.md).
 
 ## Архив версий
 
@@ -33,6 +33,7 @@
 | v1.4.0 | [Открыть](releases/v1.4.0/Meter-Control-v1.4.0.html) |
 | v1.5.0 | [Открыть](releases/v1.5.0/Meter-Control-v1.5.0.html) |
 | v1.6.0 | [Открыть](releases/v1.6.0/Meter-Control-v1.6.0.html) |
+| v1.7.0 | [Открыть](releases/v1.7.0/Meter-Control-v1.7.0.html) |
 | v1.7.0 | [Открыть](releases/v1.7.0/Meter-Control-v1.7.0.html) |
 
 ## Быстрый запуск
