@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0d1117" />
-  <title>Meter Control v1.3.0</title>
+  <title>Meter Control v1.4.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -517,7 +517,7 @@ canvas {
   backdrop-filter: blur(10px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   padding: 6px 3px calc(6px + env(safe-area-inset-bottom, 0px));
   z-index: 30;
 }
@@ -695,10 +695,11 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.3.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.4.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
+        <select id="activeApartmentSelect" class="input" style="max-width:125px;padding:5px 6px;font-size:.72rem;"><option>Квартира</option></select>
         <div class="sync-badge" id="syncStatusBadge" title="Статус синхронизации">
           <span class="dot offline" id="syncDot"></span>
           <span id="syncText">Локально</span>
@@ -730,6 +731,7 @@ canvas {
         </div>
       </section>
 
+      <section id="view-apartments" class="view"><div class="card"><h2 class="section-title">Мои квартиры</h2><p class="hint">У каждой квартиры отдельные счётчики, тарифы, показания и история.</p><div id="apartmentCards"></div><button class="btn btn-primary btn-block" id="btnStartApartmentWizard">＋ Создать квартиру</button></div><div class="card hidden" id="apartmentWizardCard"><div id="apartmentWizard"></div></div></section>
       <!-- ADD / PHOTO / OCR -->
       <section id="view-add" class="view">
         <div class="card">
@@ -933,6 +935,7 @@ canvas {
           <div class="info-box" style="margin-top:8px;">Строки обновляются по уникальному ID записи, дубли не создаются.</div>
         </div>
 
+        <div class="card"><h2 class="section-title">Папка резервных копий</h2><p class="hint">Основная база остаётся в IndexedDB браузера. Выбери папку для ручного сохранения JSON-копий всех квартир.</p><div id="backupFolderStatus" class="info-box">Папка не выбрана</div><div class="form-row"><button class="btn btn-secondary" id="btnChooseBackupFolder">Выбрать папку</button><button class="btn btn-primary" id="btnSaveBackupFolder">Сохранить копию</button></div><p class="hint">Если браузер не поддерживает выбор папки, используй экспорт JSON ниже.</p></div>
         <div class="card">
           <h2 class="section-title">Резервное копирование и экспорт</h2>
           <div class="form-row">
@@ -953,6 +956,7 @@ canvas {
     <!-- Bottom Navigation -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-view="dashboard"><span>🏠</span><small>Главная</small></button>
+      <button class="nav-btn" data-view="apartments"><span>🏢</span><small>Квартиры</small></button>
       <button class="nav-btn" data-view="add"><span>➕</span><small>Добавить</small></button>
       <button class="nav-btn" data-view="history"><span>📜</span><small>История</small></button>
       <button class="nav-btn" data-view="stats"><span>📊</span><small>Аналитика</small></button>
@@ -995,7 +999,7 @@ canvas {
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -1139,6 +1143,12 @@ const Storage = (() => {
     return tx('kv', 'readwrite', (s) => s.put({ key, value }));
   }
 
+  async function getApartments(){const v=await getKV('apartments',[]);return Array.isArray(v)?v:[];}
+  async function saveApartments(v){return setKV('apartments',Array.isArray(v)?v:[]);}
+  async function getActiveApartmentId(){return getKV('activeApartmentId',null);}
+  async function setActiveApartmentId(v){return setKV('activeApartmentId',v);}
+  async function getBackupDirectoryHandle(){return getKV('backupDirectoryHandle',null);}
+  async function setBackupDirectoryHandle(v){return setKV('backupDirectoryHandle',v);}
   async function getMeters() {
     return mergeMeters(await getKV('meters', null));
   }
@@ -1247,6 +1257,8 @@ const Storage = (() => {
     return {
       version: APP_VERSION,
       format: 'meter-control-backup',
+      apartments: await getApartments(),
+      activeApartmentId: await getActiveApartmentId(),
       exportedAt: new Date().toISOString(),
       meters: await getMeters(),
       tariffHistory: await getTariffHistory(),
@@ -1297,7 +1309,9 @@ const Storage = (() => {
 
   async function importAll(data) {
     await inspectBackup(data);
-    if (data.meters && typeof data.meters === 'object') await saveMeters(data.meters);
+    if (Array.isArray(data.apartments) && data.apartments.length) await saveApartments(data.apartments);
+    if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
+    if (data.meters && typeof data.meters === 'object' && !Array.isArray(data.apartments)) await saveMeters(data.meters);
     if (Array.isArray(data.tariffHistory)) await saveTariffHistory(data.tariffHistory);
 
     if (data.settings && typeof data.settings === 'object') {
@@ -1316,7 +1330,8 @@ const Storage = (() => {
         seen.add(r.id);
         const date = typeof r.date === 'string' ? r.date : '';
         if (!date) continue;
-        await saveReading({ ...r, month: r.month || date.slice(0, 7) });
+        const fallbackId=r.apartmentId||data.activeApartmentId||(await getActiveApartmentId());
+        await saveReading({ ...r, apartmentId:fallbackId, month:r.month||date.slice(0,7) });
       }
     }
 
@@ -1339,6 +1354,12 @@ const Storage = (() => {
     saveTariffHistory,
     getSettings,
     saveSettings,
+    getApartments,
+    saveApartments,
+    getActiveApartmentId,
+    setActiveApartmentId,
+    getBackupDirectoryHandle,
+    setBackupDirectoryHandle,
     getAllReadings,
     getReading,
     saveReading,
@@ -1811,6 +1832,9 @@ const App = (() => {
   let state = {
     meters: {},
     tariffHistory: [],
+    apartments: [],
+    activeApartmentId: null,
+    allReadings: [],
     settings: {},
     readings: [],
     pendingPhotos: [],
@@ -1831,6 +1855,7 @@ const App = (() => {
   let cropMode = false;
   let modalCropRect = null;
   let cropPointerStart = null;
+  let wizardDraft = null;
 
   const METER_ICONS = { gas: '🔥', electricity: '⚡', water: '💧' };
 
