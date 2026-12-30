@@ -8,9 +8,26 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="../../manifest.webmanifest" />
-  <link rel="icon" href="../../icons/meter-control.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="../../icons/meter-control.svg" />
+  <!-- PWA assets are loaded only from a web origin. Direct file:// use stays standalone. -->
+  <script>
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      const pwaManifest = document.createElement('link');
+      pwaManifest.rel = 'manifest';
+      pwaManifest.href = '../../manifest.webmanifest';
+      document.head.appendChild(pwaManifest);
+
+      const appIcon = document.createElement('link');
+      appIcon.rel = 'icon';
+      appIcon.type = 'image/svg+xml';
+      appIcon.href = '../../icons/meter-control.svg';
+      document.head.appendChild(appIcon);
+
+      const appleIcon = document.createElement('link');
+      appleIcon.rel = 'apple-touch-icon';
+      appleIcon.href = '../../icons/meter-control.svg';
+      document.head.appendChild(appleIcon);
+    }
+  </script>
   <title>Meter Control v1.7.0</title>
   <style>
 :root {
