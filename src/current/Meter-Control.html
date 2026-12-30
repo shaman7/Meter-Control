@@ -4,7 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0d1117" />
-  <title>Meter Control v1.4.0</title>
+  <meta name="description" content="Учёт показаний счётчиков газа, электричества и воды. Работает офлайн." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="../../manifest.webmanifest" />
+  <link rel="icon" href="../../icons/meter-control.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="../../icons/meter-control.svg" />
+  <title>Meter Control v1.5.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -688,6 +695,22 @@ canvas {
 }
 
 .hidden { display: none !important; }
+
+.pwa-install-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 6px 9px;
+  font-size: .72rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pwa-install-btn:active { transform: translateY(1px); }
+@media (max-width: 430px) {
+  .pwa-install-btn { padding: 0; width: 28px; height: 28px; font-size: 0; }
+  .pwa-install-btn::after { content: '＋'; font-size: .9rem; }
+}
   </style>
 </head>
 <body>
@@ -695,11 +718,12 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.4.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.5.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
         <select id="activeApartmentSelect" class="input" style="max-width:125px;padding:5px 6px;font-size:.72rem;"><option>Квартира</option></select>
+        <button class="pwa-install-btn" id="btnInstallApp" type="button" title="Установить Meter Control">＋ Установить</button>
         <div class="sync-badge" id="syncStatusBadge" title="Статус синхронизации">
           <span class="dot offline" id="syncDot"></span>
           <span id="syncText">Локально</span>
@@ -995,11 +1019,56 @@ canvas {
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
+(() => {
+  const installButton = document.getElementById('btnInstallApp');
+  let installPrompt = null;
+
+  if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
+    installButton.hidden = true;
+  }
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    installPrompt = event;
+    installButton.textContent = '＋ Установить';
+    installButton.title = 'Установить Meter Control';
+  });
+
+  installButton.addEventListener('click', async () => {
+    if (!installPrompt) {
+      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      alert(isIOS
+        ? 'Чтобы установить приложение на iPhone/iPad:\n1. Откройте страницу в Safari.\n2. Нажмите «Поделиться».\n3. Выберите «На экран Домой».'
+        : 'Откройте меню браузера и выберите «Установить Meter Control» или «Установить приложение». После первой загрузки приложение сможет работать без интернета.');
+      return;
+    }
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch (_) {}
+    installPrompt = null;
+  });
+
+  window.addEventListener('appinstalled', () => {
+    installButton.textContent = '✓ Установлено';
+    installButton.disabled = true;
+    installButton.title = 'Meter Control установлено';
+  });
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('../../sw.js', { scope: '../../' }).catch((error) => {
+        console.warn('Meter Control: service worker не зарегистрирован', error);
+      });
+    });
+  }
+})();
+  </script>
+
+  <script>
 // === storage.js ===
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.5.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
