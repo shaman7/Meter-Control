@@ -389,6 +389,46 @@ const Storage = (() => {
     };
   }
 
+  async function replaceAll(data) {
+    await inspectBackup(data);
+    const current = await exportAll();
+    const currentSettings = await getSettings();
+    const backupHandle = await getBackupDirectoryHandle();
+    const snapshot = {
+      id: 'pre-restore-' + Date.now(),
+      type: 'pre-restore',
+      createdAt: new Date().toISOString(),
+      databaseVersion: DB_VERSION,
+      backup: current
+    };
+    await saveSnapshot(snapshot);
+    const clearData = async () => {
+      await tx('readings', 'readwrite', s => s.clear());
+      await tx('photos', 'readwrite', s => s.clear());
+      await tx('pendingPhotos', 'readwrite', s => s.clear());
+      await tx('queue', 'readwrite', s => s.clear());
+      await tx('kv', 'readwrite', s => s.clear());
+    };
+    const restore = async source => {
+      await clearData();
+      await importAll(source);
+      const settings = await getSettings();
+      await saveSettings({ ...settings, apiToken: currentSettings.apiToken || '' });
+      if (backupHandle) await setBackupDirectoryHandle(backupHandle);
+    };
+    try {
+      await restore(data);
+      return { snapshotId: snapshot.id, restored: true };
+    } catch (error) {
+      try {
+        await restore(current);
+      } catch (rollbackError) {
+        throw new Error('Восстановление и автоматический откат не завершились. Контрольная копия сохранена: ' + snapshot.id + '. Ошибка: ' + (rollbackError.message || rollbackError));
+      }
+      throw new Error('Импорт не выполнен. Предыдущие данные восстановлены из контрольной копии: ' + (error.message || error));
+    }
+  }
+
   async function importAll(data) {
     await inspectBackup(data);
     if (Array.isArray(data.apartments) && data.apartments.length) {
@@ -475,7 +515,8 @@ const Storage = (() => {
     runV2Migration,
     exportAll,
     inspectBackup,
-    importAll
+    importAll,
+    replaceAll
   };
 })();
 
