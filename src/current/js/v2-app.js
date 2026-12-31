@@ -170,9 +170,9 @@
     for(const t of TYPES){const active=$('mc2-main').querySelector('[data-meter-active="'+t+'"]').checked;const init=$('mc2-main').querySelector('[data-initial="'+t+'"]'),tar=$('mc2-main').querySelector('[data-tariff="'+t+'"]');const iv=Number(init.value),tv=Number(tar.value);if(!Number.isFinite(iv)||iv<0||!Number.isFinite(tv)||tv<0){notify('Проверь значения тарифов и показаний',true);return;}state.meters[t]={...meter(t),initialReading:iv,tariff:tv};if(active)selected.push(t);}
     if(!selected.length){notify('Оставь хотя бы один счётчик',true);return;}
     apt().meterTypes=selected;
-    await persistApartment();notify('Настройки сохранены');await reload();renderSettings();
+    await persistApartment();for(const t of TYPES)await recalculateChain(t);notify('Настройки сохранены');await reload();renderSettings();
   }
-  async function addTariff() {const type=$('mc2-tariff-type').value,date=$('mc2-tariff-date').value,value=Number($('mc2-tariff-value').value);if(!date||!Number.isFinite(value)||value<0){notify('Проверь тариф и дату',true);return;}if(state.tariffs.some(t=>t.meterType===type&&t.startDate===date)){notify('На эту дату тариф уже задан',true);return;}state.tariffs.push({id:uid('tariff'),meterType:type,startDate:date,tariff:value,endDate:''});state.tariffs.sort((a,b)=>String(a.startDate).localeCompare(String(b.startDate)));await persistApartment();notify('Тариф добавлен');await reload();renderSettings();}
+  async function addTariff() {const type=$('mc2-tariff-type').value,date=$('mc2-tariff-date').value,value=Number($('mc2-tariff-value').value);if(!date||!Number.isFinite(value)||value<0){notify('Проверь тариф и дату',true);return;}if(state.tariffs.some(t=>t.meterType===type&&t.startDate===date)){notify('На эту дату тариф уже задан',true);return;}state.tariffs.push({id:uid('tariff'),meterType:type,startDate:date,tariff:value,endDate:''});state.tariffs.sort((a,b)=>String(a.startDate).localeCompare(String(b.startDate)));await persistApartment();await recalculateChain(type);notify('Тариф добавлен');await reload();renderSettings();}
   async function downloadMigrationSnapshot() {
     const snapshot=await Storage.getSnapshot('meter-control-v2-migration');
     if(!snapshot||!snapshot.backup){notify('Контрольная копия ещё не создана',true);return;}
@@ -181,7 +181,7 @@
   }
   async function backup() {const data=await Storage.exportAll();const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='meter-control-full-backup-'+dateNow()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);notify('Резервная копия подготовлена');}
   async function restoreBackup(e) {const file=e.target.files&&e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());const preview=await Storage.inspectBackup(data);if(!confirm('В резервной копии: '+preview.newCount+' новых записей, '+preview.updateCount+' существующих для обновления, '+preview.photosCount+' фото. Перед восстановлением скачайте текущую копию. Продолжить?'))return;await backup();await Storage.importAll(data);await reload();notify('Резервная копия восстановлена');navigate('home');}catch(err){notify('Не удалось восстановить: '+(err.message||err),true);}finally{e.target.value='';}}
-  async function deleteReading(id) {const r=state.readings.find(x=>x.id===id);if(!r||!confirm('Удалить показание?'))return;await Storage.deleteReadingCascade(r);await reload();notify('Запись удалена');navigate('history');}
+  async function deleteReading(id) {const r=state.readings.find(x=>x.id===id);if(!r||!confirm('Удалить показание?'))return;await Storage.deleteReadingCascade(r);state.readings=state.readings.filter(x=>x.id!==id);await recalculateChain(r.meterType);await reload();notify('Запись удалена');navigate('history');}
   async function editReading(id) {state.editId=id;const r=state.readings.find(x=>x.id===id);state.selectedType=r?r.meterType:'electricity';navigate('add');}
   async function handleFiles(files) {
     const added=[];
