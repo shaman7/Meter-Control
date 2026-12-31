@@ -2513,6 +2513,7 @@ const App = (() => {
     const dateStr = document.getElementById('addDate').value;
     const prev = Calculations.getPreviousReading(meterType, dateStr, state.readings, meterOf(meterType), state.editingId);
     const photos = state.pendingPhotos.slice(), results = [];
+    selectedOcrPhotoId = null; ocrBatchCompleted = false;
     btn.disabled = true; box.classList.remove('hidden');
     try {
       for (let i=0;i<photos.length;i++) {
