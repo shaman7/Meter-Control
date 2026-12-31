@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "channel": "preview",
   "releaseDate": "2026-12-31",
-  "sourceFile": "src/current/Meter-Control.html",
+  "sourceFile": "src/current/index.html",
   "deployment": {
     "provider": "GitHub Pages",
     "workflow": ".github/workflows/deploy.yml",
