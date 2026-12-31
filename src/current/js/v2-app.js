@@ -169,5 +169,5 @@
     try { await Storage.openDB(); await reload(); root(); render(); }
     catch(e){console.error('Meter Control v2 init failed',e);const box=document.createElement('div');box.className='mc2-fatal';box.textContent='Не удалось открыть локальную базу: '+(e.message||e);document.body.appendChild(box);}
   }
-  document.addEventListener('DOMContentLoaded',()=>setTimeout(init,250));
+  document.addEventListener('DOMContentLoaded',init);
 })();
