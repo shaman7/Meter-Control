@@ -49,7 +49,10 @@
 
 ## Документация
 
-- [Публикация PWA и GitHub Pages](docs/DEPLOYMENT.md)\n- [Правила работы с проектом](AGENTS.md)\n- [Текущая версия и метаданные](version.json)\n- [Архитектура](docs/ARCHITECTURE.md)
+- [Публикация PWA и GitHub Pages](docs/DEPLOYMENT.md)
+- [Правила работы с проектом](AGENTS.md)
+- [Текущая версия и метаданные](version.json)
+- [Архитектура](docs/ARCHITECTURE.md)
 - [Настройка Google Apps Script](docs/SETUP.md)
 - [Реализация и состав функций](docs/IMPLEMENTATION.md)
 - [История изменений](CHANGELOG.md)
