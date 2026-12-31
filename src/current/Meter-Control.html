@@ -2354,6 +2354,7 @@ const App = (() => {
           const rotated = await Camera.rotateImage(p.dataUrl, 90);
           p.dataUrl = rotated;
           delete p.ocrDataUrl;
+          selectedOcrPhotoId=null; ocrBatchCompleted=false;
           p.hash = await Camera.computeHash(rotated);
           state.dirtyAdd = true;
           updateDirtyBadges();
@@ -3307,6 +3308,7 @@ const App = (() => {
       updateVerifyCalc();
     };
     document.getElementById('addMonth').onchange = () => {
+      selectedOcrPhotoId=null; ocrBatchCompleted=false; const ocrBox=document.getElementById('ocrStatusBox');ocrBox.classList.add('hidden');ocrBox.textContent='';
       const month = document.getElementById('addMonth').value;
       const dateInput = document.getElementById('addDate');
       if (/^\d{4}-\d{2}$/.test(month) && (!dateInput.value || dateInput.value.slice(0, 7) !== month)) {
@@ -3373,7 +3375,7 @@ const App = (() => {
       const p=modalPhotos[modalIndex],img=document.getElementById('modalImage'); if(!p||!img.naturalWidth||!modalCropRect||modalCropRect.w<.015||modalCropRect.h<.015)return;
       try{const sx=Math.round(modalCropRect.x*img.naturalWidth),sy=Math.round(modalCropRect.y*img.naturalHeight),sw=Math.max(1,Math.round(modalCropRect.w*img.naturalWidth)),sh=Math.max(1,Math.round(modalCropRect.h*img.naturalHeight));
       const c=document.createElement('canvas');c.width=Math.min(sw,1600);c.height=Math.max(1,Math.round(sh*c.width/sw));
-      c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);p.ocrDataUrl=c.toDataURL('image/jpeg',.92);
+      c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);p.ocrDataUrl=c.toDataURL('image/jpeg',.92);selectedOcrPhotoId=null;ocrBatchCompleted=false;
       cropMode=false;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalSelectCrop').classList.remove('btn-success');document.getElementById('btnModalSelectCrop').textContent='▣ Цифры';document.getElementById('modalImgWrap').style.cursor='';showToast('Фрагмент выбран для OCR. Оригинал фото сохранён.');
       }catch(err){showToast('Не удалось подготовить фрагмент для OCR','error');}
     };
