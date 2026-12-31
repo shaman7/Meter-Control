@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="description" content="Учёт показаний счётчиков газа, электричества и воды. Работает офлайн." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Meter Control v1.11.0</title>
+  <link rel="stylesheet" href="./css/app.css">
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/calculations.js"></script>
+  <script defer src="./js/camera.js"></script>
+  <script defer src="./js/recognition.js"></script>
+  <script defer src="./js/sync.js"></script>
+  <script defer src="./js/statistics.js"></script>
+  <script defer src="./js/app.js"></script>
+  <script defer src="./js/pwa.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v<span id="app-version">—</span></small></h1>
+        <p class="app-subtitle" id="currentMonthLabel">—</p>
+      </div>
+      <div class="header-right">
+        <select id="activeApartmentSelect" class="input" style="max-width:125px;padding:5px 6px;font-size:.72rem;"><option>Квартира</option></select>
+        <button class="pwa-install-btn" id="btnInstallApp" type="button" title="Установить Meter Control">＋ Установить</button>
+        <div class="sync-badge" id="syncStatusBadge" title="Статус синхронизации">
+          <span class="dot offline" id="syncDot"></span>
+          <span id="syncText">Локально</span>
+        </div>
+        <button class="fs-btn" id="btnFullscreen" title="На весь экран / Свернуть" aria-label="На весь экран">⛶</button>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="app-main">
+      <!-- DASHBOARD -->
+      <section id="view-dashboard" class="view active">
+        <div class="card total-card">
+          <div class="total-label">Расходы за месяц</div>
+          <div class="total-amount" id="totalMonthCost">0.00 ₴</div>
+          <div class="total-meta" id="totalMonthMeta">Обновлено: —</div>
+        </div>
+
+        <div id="dashboardStatus" class="dashboard-status" aria-live="polite">Загрузка показаний…</div>
+        <section id="pendingCaptureNotice" class="card backup-reminder hidden" aria-live="polite">
+          <strong id="pendingCaptureTitle">Ожидают обработки</strong>
+          <p id="pendingCaptureDescription">Фотографии сохранены на этом устройстве.</p>
+          <button class="btn btn-secondary btn-block" id="btnOpenPendingCaptures" type="button">Продолжить обработку</button>
+        </section>
+        <section id="homeGuide" class="card home-guide hidden" aria-live="polite"></section>
+        <section id="backupReminder" class="card backup-reminder hidden" aria-live="polite"></section>
+        <div class="meters-grid" id="metersCardsContainer"></div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="btnQuickAdd" style="flex:1 1 180px;">
+            + Добавить показания
+          </button>
+          <button class="btn btn-accent" id="btnSmartCapture" style="flex:1 1 180px;">📷 Сфотографировать счётчик</button>
+          <button class="btn btn-secondary" id="btnCopyReadings" style="flex:1 1 160px;">
+            📋 Скопировать показания
+          </button>
+        </div>
+      </section>
+
+      <section id="view-apartments" class="view"><div class="card"><h2 class="section-title">Мои квартиры</h2><p class="hint">У каждой квартиры отдельные счётчики, тарифы, показания и история.</p><div id="apartmentCards"></div><button class="btn btn-primary btn-block" id="btnStartApartmentWizard">＋ Создать квартиру</button></div><div class="card hidden" id="apartmentWizardCard"><div id="apartmentWizard"></div></div></section>
+      <!-- ADD / PHOTO / OCR -->
+      <section id="view-add" class="view">
+        <div class="card">
+          <h2 class="section-title">Новое показание <span id="dirtyAddBadge" class="dirty-badge hidden">не сохранено</span></h2>
+
+          <div class="form-group">
+            <label for="addMeterType">Тип счётчика</label>
+            <select id="addMeterType" class="input">
+              <option value="gas">Газ (м³)</option>
+              <option value="electricity">Электричество (кВт·ч)</option>
+              <option value="water">Вода (м³)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="addDate">Дата</label>
+              <input type="date" id="addDate" class="input" />
+            </div>
+            <div class="form-group">
+              <label for="addMonth">Месяц</label>
+              <input type="month" id="addMonth" class="input" />
+            </div>
+          </div>
+
+          <div class="photo-actions">
+            <button class="btn btn-secondary" type="button" id="btnOpenLiveCamera">📷 Камера</button>
+            <input type="file" id="inputCamera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
+            <label class="btn btn-secondary">
+              🖼️ Галерея
+              <input type="file" id="inputGallery" accept="image/jpeg,image/png,image/webp" multiple hidden />
+            </label>
+          </div>
+
+          <div id="photoPreviewList" class="photo-preview-list"></div>
+
+          <button class="btn btn-accent btn-block" id="btnRunOcr" disabled>
+            🤖 Распознать показания (AI/OCR)
+          </button>
+          <div id="ocrStatusBox" class="info-box hidden"></div>
+        </div>
+
+        <!-- Экран проверки и подтверждения -->
+        <div class="card" id="verifyCard">
+          <h3 class="section-title">Проверка и подтверждение</h3>
+          <div id="warningsContainer"></div>
+          <div id="duplicateBox" class="danger-box hidden"></div>
+
+          <div class="form-group">
+            <label for="verifyValue">Текущее показание</label>
+            <input type="number" step="0.001" min="0" id="verifyValue" class="input input-lg" placeholder="Например: 1234.56" />
+          </div>
+
+          <div class="form-group checkbox-group">
+            <label>
+              <input type="checkbox" id="isMeterReplaced" />
+              <span>Замена счётчика (начать новый отсчёт)</span>
+            </label>
+          </div>
+
+          <div class="form-group hidden" id="oldFinalValueWrap">
+            <label for="oldFinalValue">Последнее показание старого счётчика</label>
+            <input type="number" step="0.001" min="0" id="oldFinalValue" class="input" placeholder="Показание на момент демонтажа" />
+          </div>
+
+          <div class="calc-summary">
+            <div><span>Предыдущее:</span> <strong id="calcPrev">0</strong></div>
+            <div><span>Расход:</span> <strong id="calcConsumption">0</strong></div>
+            <div><span>Тариф:</span> <strong id="calcTariff">0</strong></div>
+            <div><span>Стоимость:</span> <strong id="calcCost" class="text-accent">0.00 ₴</strong></div>
+          </div>
+
+          <button class="btn btn-success btn-block" id="btnConfirmSave">
+            ✓ Подтвердить и сохранить
+          </button>
+          <button class="btn btn-secondary btn-block hidden" id="btnCancelEdit" style="margin-top:6px;">
+            Отменить редактирование
+          </button>
+          <button class="btn btn-secondary btn-block" id="btnClearForm" style="margin-top:6px;">
+            Очистить форму
+          </button>
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section id="view-history" class="view">
+        <div class="card">
+          <h2 class="section-title">История показаний</h2>
+          <input type="search" id="historySearch" class="input history-search" placeholder="Поиск: дата, показание, счётчик…" aria-label="Поиск по истории показаний" />
+          <div class="form-row">
+            <select id="filterMeter" class="input">
+              <option value="all">Все счётчики</option>
+              <option value="gas">Газ</option>
+              <option value="electricity">Электричество</option>
+              <option value="water">Вода</option>
+            </select>
+            <input type="month" id="filterMonth" class="input" />
+          </div>
+          <div class="form-row" style="margin-top:8px;">
+            <select id="filterYear" class="input">
+              <option value="all">Все годы</option>
+            </select>
+            <button class="btn btn-secondary" id="btnResetFilters">Сбросить</button>
+          </div>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </section>
+
+      <!-- STATISTICS -->
+      <section id="view-stats" class="view">
+        <div class="card">
+          <h2 class="section-title">Статистика и аналитика</h2>
+          <div class="form-row">
+            <select id="statsMeter" class="input">
+              <option value="gas">Газ (м³)</option>
+              <option value="electricity">Электричество (кВт·ч)</option>
+              <option value="water">Вода (м³)</option>
+              <option value="cost">Все расходы (₴)</option>
+            </select>
+            <select id="statsPeriod" class="input">
+              <option value="6">6 месяцев</option>
+              <option value="12" selected>12 месяцев</option>
+              <option value="24">24 месяца</option>
+            </select>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="statsChart" width="600" height="260"></canvas>
+          </div>
+        </div>
+
+        <div class="card" id="statsComparisonCard">
+          <h3 class="section-title">Сравнение периодов</h3>
+          <div id="statsComparisonBody" class="calc-summary"></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="view-settings" class="view">
+        <div class="card">
+          <h2 class="section-title">Счётчики и тарифы <span id="dirtySettingsBadge" class="dirty-badge hidden">не сохранено</span></h2>
+          <div id="meterSettingsContainer"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="section-title">История тарифов</h2>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="thMeter">Счётчик</label>
+              <select id="thMeter" class="input">
+                <option value="gas">Газ</option>
+                <option value="electricity">Электричество</option>
+                <option value="water">Вода</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="thStartDate">Действует с</label>
+              <input type="date" id="thStartDate" class="input" />
+            </div>
+          </div>
+          <div class="form-row" style="align-items:end;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="thTariff">Тариф</label>
+              <input type="number" step="0.01" min="0" id="thTariff" class="input" placeholder="Например: 7.96" />
+            </div>
+            <button class="btn btn-secondary" id="btnAddTariffHistory">+ Добавить тариф</button>
+          </div>
+          <div id="tariffHistoryList" class="tariff-list"></div>
+          <p class="hint">При добавлении или удалении тарифа связанные показания пересчитываются автоматически.</p>
+        </div>
+
+        <div class="card">
+          <h2 class="section-title">Google Apps Script & AI/OCR</h2>
+          <details class="advanced-config">
+            <summary>Технические настройки подключения (скрыты по умолчанию)</summary>
+            <div class="form-group" style="margin-top:10px;">
+              <label for="gasUrl">Web App URL (Google Apps Script)</label>
+              <input type="url" id="gasUrl" class="input" placeholder="URL хранится локально в настройках приложения" />
+            </div>
+            <div class="form-group">
+              <label for="apiToken">Токен доступа (опционально)</label>
+              <input type="password" id="apiToken" class="input" placeholder="Клиентский токен доступа" autocomplete="off" />
+            </div>
+            <div class="form-group checkbox-group">
+              <label>
+                <input type="checkbox" id="aiConsent" />
+                <span>Разрешить отправку фото в настроенный AI/OCR API и синхронизацию фото</span>
+              </label>
+            </div>
+            <p class="hint">Секреты OCR API должны храниться в Script Properties на стороне Apps Script. Скрытие этого раздела — только упрощение интерфейса, не механизм защиты.</p>
+          </details>
+          <div class="form-group">
+            <label for="currencyLabel">Валюта отображения</label>
+            <input type="text" id="currencyLabel" class="input" value="₴" />
+          </div>
+          <div class="form-row">
+            <button class="btn btn-primary" id="btnSaveSettings">Сохранить настройки</button>
+            <button class="btn btn-secondary" id="btnForceSync">Синхронизировать</button>
+          </div>
+          <button class="btn btn-secondary btn-block" id="btnTestConnection" style="margin-top:8px;">Проверить подключение к серверу</button>
+          <div id="connectionStatus" class="info-box hidden"></div>
+          <div id="queueStatusInfo" class="info-box hidden"></div>
+          <button class="btn btn-secondary btn-block" id="btnResendAll" style="margin-top:8px;">Отправить все записи в таблицу заново</button>
+          <div class="info-box" style="margin-top:8px;">Строки обновляются по уникальному ID записи, дубли не создаются.</div>
+        </div>
+
+        <div class="card"><h2 class="section-title">Папка резервных копий</h2><p class="hint">Основная база остаётся в IndexedDB браузера. Выбери папку для ручного сохранения JSON-копий всех квартир.</p><div id="backupFolderStatus" class="info-box">Папка не выбрана</div><div class="form-row"><button class="btn btn-secondary" id="btnChooseBackupFolder">Выбрать папку</button><button class="btn btn-primary" id="btnSaveBackupFolder">Сохранить копию</button></div><p class="hint">Если браузер не поддерживает выбор папки, используй экспорт JSON ниже.</p></div>
+        <div class="card">
+          <h2 class="section-title">Резервное копирование и экспорт</h2>
+          <div class="form-row">
+            <button class="btn btn-secondary" id="btnExportCsv">Экспорт CSV</button>
+            <button class="btn btn-secondary" id="btnExportJson">Экспорт JSON</button>
+          </div>
+          <div class="form-group" style="margin-top:10px;">
+            <label class="btn btn-secondary btn-block">
+              Восстановить из JSON
+              <input type="file" id="inputRestoreJson" accept="application/json,application/octet-stream,.json" hidden />
+            </label>
+          </div>
+          <p class="hint">Токен доступа не включается в резервную копию. Перед импортом показывается сводка и предлагается сохранить текущую базу.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-view="dashboard"><span>🏠</span><small>Главная</small></button>
+      <button class="nav-btn" data-view="apartments"><span>🏢</span><small>Квартиры</small></button>
+      <button class="nav-btn" data-view="add"><span>➕</span><small>Добавить</small></button>
+      <button class="nav-btn" data-view="history"><span>📜</span><small>История</small></button>
+      <button class="nav-btn" data-view="stats"><span>📊</span><small>Аналитика</small></button>
+      <button class="nav-btn" data-view="settings"><span>⚙️</span><small>Настройки</small></button>
+    </nav>
+  </div>
+
+  <!-- Live Camera -->
+  <div id="liveCameraModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Камера счётчика">
+    <div class="modal-content live-camera-content">
+      <div class="live-camera-head"><strong>Съёмка счётчика</strong><button class="btn btn-secondary btn-sm" id="btnCloseLiveCamera" type="button">Закрыть</button></div>
+      <video id="liveCameraVideo" autoplay playsinline muted></video>
+      <div class="live-camera-actions">
+        <button class="btn btn-accent" id="btnCaptureLivePhoto" type="button">● Снять фото</button>
+        <button class="btn btn-secondary" id="btnFinishLiveCamera" type="button">Готово</button>
+      </div>
+      <p class="hint">Можно сделать несколько снимков подряд. Фото добавляются в общую ленту.</p>
+    </div>
+  </div>
+
+  <!-- Photo Modal -->
+  <div id="photoModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Фото счётчика">
+    <div class="modal-content">
+      <button class="modal-close" id="btnCloseModal" aria-label="Закрыть" style="z-index:2;">×</button>
+      <div class="modal-img-wrap" id="modalImgWrap">
+        <img id="modalImage" alt="Фото счётчика" />
+        <div id="cropSelection" class="crop-selection hidden"></div>
+      </div>
+      <div class="modal-zoom-bar" style="flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" id="btnZoomOut" title="Уменьшить">−</button>
+        <span class="modal-zoom-level" id="modalZoomLevel">100%</span>
+        <button class="btn btn-secondary btn-sm" id="btnZoomIn" title="Увеличить">+</button>
+        <button class="btn btn-secondary btn-sm" id="btnZoomReset" title="Сбросить масштаб">Сброс</button>
+        <button class="btn btn-secondary btn-sm" id="btnModalRotate" title="Повернуть на 90°">↻</button>
+        <button class="btn btn-secondary btn-sm" id="btnModalSelectCrop" title="Выделить область с цифрами">▣ Цифры</button>
+        <button class="btn btn-success btn-sm" id="btnModalApplyCrop" disabled title="Использовать выделенную область для OCR">Применить</button>
+        <button class="btn btn-secondary btn-sm" id="btnModalResetCrop" title="Сбросить область для OCR">Сброс</button>
+        <button class="btn btn-success btn-sm" id="btnModalCropSave" style="flex:1 1 auto;min-width:116px;" title="Обрезать по текущей области просмотра и сохранить">✂ Сохранить кадр</button>
+      </div>
+      <div id="modalOcrPreview" class="modal-ocr-preview hidden">
+        <img id="modalOcrPreviewImage" alt="Сохранённый фрагмент для OCR" />
+        <span><strong>Фрагмент для OCR</strong><small>Сохранён отдельно, оригинал не изменён</small></span>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-sm hidden" id="btnModalPrev" aria-label="Предыдущее фото">‹</button>
+        <p id="modalCaption" class="modal-caption"></p>
+        <button class="btn btn-secondary btn-sm hidden" id="btnModalNext" aria-label="Следующее фото">›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>
