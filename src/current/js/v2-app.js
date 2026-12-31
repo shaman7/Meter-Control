@@ -150,8 +150,10 @@
   async function deleteReading(id) {const r=state.readings.find(x=>x.id===id);if(!r||!confirm('Удалить показание?'))return;await Storage.deleteReadingCascade(r);await reload();notify('Запись удалена');navigate('history');}
   async function editReading(id) {state.editId=id;const r=state.readings.find(x=>x.id===id);state.selectedType=r?r.meterType:'electricity';navigate('add');}
   async function handleFiles(files) {
-    for(const file of Array.from(files||[])){if(!file.type.startsWith('image/'))continue;const dataUrl=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(file);});const p={id:uid('pending'),apartmentId:state.apartmentId,meterType:state.selectedType,date:dateNow(),month:monthNow(),capturedAt:new Date().toISOString(),fileName:file.name||'meter-photo',dataUrl,ocrDataUrl:null,ocrStatus:'pending',ocrResult:null,ocrError:'',retryCount:0};p.hash=await Camera.computeHash(dataUrl);await Storage.savePendingPhoto(p);}
+    const added=[];
+    for(const file of Array.from(files||[])){if(!file.type.startsWith('image/'))continue;const dataUrl=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(file);});const p={id:uid('pending'),apartmentId:state.apartmentId,meterType:state.selectedType,date:dateNow(),month:monthNow(),capturedAt:new Date().toISOString(),fileName:file.name||'meter-photo',dataUrl,ocrDataUrl:null,ocrStatus:'pending',ocrResult:null,ocrError:'',retryCount:0};p.hash=await Camera.computeHash(dataUrl);await Storage.savePendingPhoto(p);added.push(p.id);}
     await reload();notify('Фото сохранено на устройстве');navigate('queue');
+    if(navigator.onLine&&state.settings.gasUrl&&state.settings.aiConsent){for(const id of added)await retryOcr(id);}
   }
   document.addEventListener('click',async e=>{
     const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
