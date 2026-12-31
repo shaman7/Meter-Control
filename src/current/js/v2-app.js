@@ -230,7 +230,7 @@
     }
   }
   async function init() {
-    try { await Storage.openDB(); try { state.migration=await Storage.runV2Migration(); } catch(migrationError) { console.error('v2 migration check failed',migrationError); state.migration={completed:false,warnings:[migrationError.message||String(migrationError)]}; } await reload(); root(); render(); if(state.migration&&!state.migration.completed)notify('Не удалось создать контрольную копию. Данные не удалены.',true); await resumePendingQueue(); }
+    try { await Storage.openDB(); state.migration=await Storage.runV2Migration(); await reload(); root(); render(); await resumePendingQueue(); }
     catch(e){console.error('Meter Control v2 init failed',e);const box=document.createElement('div');box.className='mc2-fatal';box.textContent='Не удалось открыть локальную базу: '+(e.message||e);document.body.appendChild(box);}
   }
   window.addEventListener('online',()=>{reload().then(resumePendingQueue).catch(e=>console.warn(e));});
