@@ -1,0 +1,423 @@
+// === storage.js ===
+const Storage = (() => {
+  const DB_NAME = 'MeterControlDB';
+  const DB_VERSION = 2;
+  const APP_VERSION = '1.11.0';
+  let db = null;
+
+  const METER_TYPES = ['gas', 'electricity', 'water'];
+
+  const DEFAULT_METERS = {
+    gas: {
+      type: 'gas',
+      name: 'Газ',
+      unit: 'м³',
+      serial: '',
+      digits: 5,
+      decimals: 3,
+      tariff: 7.96,
+      installDate: '2024-01-01',
+      initialReading: 0,
+      avgMonthlyLimit: 350,
+      active: true
+    },
+    electricity: {
+      type: 'electricity',
+      name: 'Электричество',
+      unit: 'кВт·ч',
+      serial: '',
+      digits: 6,
+      decimals: 1,
+      tariff: 4.32,
+      installDate: '2024-01-01',
+      initialReading: 0,
+      avgMonthlyLimit: 600,
+      active: true
+    },
+    water: {
+      type: 'water',
+      name: 'Вода',
+      unit: 'м³',
+      serial: '',
+      digits: 5,
+      decimals: 3,
+      tariff: 30.38,
+      installDate: '2024-01-01',
+      initialReading: 0,
+      avgMonthlyLimit: 25,
+      active: true
+    }
+  };
+
+  const DEFAULT_SETTINGS = {
+    gasUrl: '',
+    apiToken: '',
+    aiConsent: false,
+    currency: '₴'
+  };
+
+  function clone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function mergeMeters(stored) {
+    const result = clone(DEFAULT_METERS);
+    if (stored && typeof stored === 'object') {
+      METER_TYPES.forEach((type) => {
+        const saved = stored[type];
+        if (saved && typeof saved === 'object') {
+          result[type] = { ...result[type], ...saved, type };
+        }
+      });
+    }
+    return result;
+  }
+
+  function openDB() {
+    if (db) return Promise.resolve(db);
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) {
+        reject(new Error('Браузер не поддерживает IndexedDB'));
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const database = e.target.result;
+        if (!database.objectStoreNames.contains('readings')) {
+          database.createObjectStore('readings', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('photos')) {
+          database.createObjectStore('photos', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('queue')) {
+          database.createObjectStore('queue', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('pendingPhotos')) {
+          database.createObjectStore('pendingPhotos', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('kv')) {
+          database.createObjectStore('kv', { keyPath: 'key' });
+        }
+      };
+      req.onsuccess = (e) => {
+        db = e.target.result;
+        db.onversionchange = () => {
+          db.close();
+          db = null;
+        };
+        resolve(db);
+      };
+      req.onerror = (e) => reject(e.target.error || new Error('Ошибка открытия базы данных'));
+      req.onblocked = () => reject(new Error('База данных занята другой вкладкой'));
+    });
+  }
+
+  async function tx(storeName, mode, operation) {
+    const database = await openDB();
+    return new Promise((resolve, reject) => {
+      let transaction;
+      try {
+        transaction = database.transaction(storeName, mode);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      const store = transaction.objectStore(storeName);
+      let result;
+      let req;
+      try {
+        req = operation(store);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      req.onsuccess = () => {
+        result = req.result;
+      };
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error || req.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Транзакция отменена'));
+    });
+  }
+
+  async function getKV(key, fallback) {
+    const res = await tx('kv', 'readonly', (s) => s.get(key));
+    return res ? res.value : fallback;
+  }
+
+  async function setKV(key, value) {
+    return tx('kv', 'readwrite', (s) => s.put({ key, value }));
+  }
+
+  async function getApartments(){const v=await getKV('apartments',[]);return Array.isArray(v)?v:[];}
+  async function saveApartments(v){return setKV('apartments',Array.isArray(v)?v:[]);}
+  async function getActiveApartmentId(){return getKV('activeApartmentId',null);}
+  async function setActiveApartmentId(v){return setKV('activeApartmentId',v);}
+  async function getBackupDirectoryHandle(){return getKV('backupDirectoryHandle',null);}
+  async function setBackupDirectoryHandle(v){return setKV('backupDirectoryHandle',v);}
+  async function getMeters() {
+    return mergeMeters(await getKV('meters', null));
+  }
+
+  async function saveMeters(meters) {
+    return setKV('meters', mergeMeters(meters));
+  }
+
+  async function getTariffHistory() {
+    const list = await getKV('tariffHistory', []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function saveTariffHistory(list) {
+    return setKV('tariffHistory', Array.isArray(list) ? list : []);
+  }
+
+  async function getSettings() {
+    const stored = await getKV('settings', null);
+    return { ...DEFAULT_SETTINGS, ...(stored && typeof stored === 'object' ? stored : {}) };
+  }
+
+  async function saveSettings(settings) {
+    return setKV('settings', { ...DEFAULT_SETTINGS, ...(settings || {}) });
+  }
+
+  function compareReadingsDesc(a, b) {
+    const da = String(a.date || '');
+    const dbDate = String(b.date || '');
+    if (da !== dbDate) return da < dbDate ? 1 : -1;
+    const ca = String(a.createdAt || '');
+    const cb = String(b.createdAt || '');
+    if (ca !== cb) return ca < cb ? 1 : -1;
+    return 0;
+  }
+
+  async function getAllReadings() {
+    const list = await tx('readings', 'readonly', (s) => s.getAll());
+    return (list || []).sort(compareReadingsDesc);
+  }
+
+  async function getReading(id) {
+    return tx('readings', 'readonly', (s) => s.get(id));
+  }
+
+  async function saveReading(reading) {
+    return tx('readings', 'readwrite', (s) => s.put(reading));
+  }
+
+  async function deleteReading(id) {
+    return tx('readings', 'readwrite', (s) => s.delete(id));
+  }
+
+  async function savePhoto(photoObj) {
+    return tx('photos', 'readwrite', (s) => s.put(photoObj));
+  }
+
+  async function getPhoto(id) {
+    return tx('photos', 'readonly', (s) => s.get(id));
+  }
+
+  async function deletePhoto(id) {
+    return tx('photos', 'readwrite', (s) => s.delete(id));
+  }
+
+  async function getAllPhotos() {
+    return tx('photos', 'readonly', (s) => s.getAll());
+  }
+
+  async function addToQueue(item) {
+    return tx('queue', 'readwrite', (s) => s.put(item));
+  }
+
+  async function getQueue() {
+    return tx('queue', 'readonly', (s) => s.getAll());
+  }
+
+  async function removeFromQueue(id) {
+    return tx('queue', 'readwrite', (s) => s.delete(id));
+  }
+
+  // Durable capture inbox: persist each original before OCR or network requests.
+  async function savePendingPhoto(photo) {
+    return tx('pendingPhotos', 'readwrite', (s) => s.put(photo));
+  }
+
+  async function getPendingPhotos() {
+    const list = await tx('pendingPhotos', 'readonly', (s) => s.getAll());
+    return (list || []).sort((a, b) => String(a.capturedAt || '').localeCompare(String(b.capturedAt || '')));
+  }
+
+  async function deletePendingPhoto(id) {
+    return tx('pendingPhotos', 'readwrite', (s) => s.delete(id));
+  }
+
+  async function deleteReadingCascade(reading) {
+    if (!reading || !reading.id) return;
+    const photoIds = new Set();
+    if (reading.photoId) photoIds.add(reading.photoId);
+    if (Array.isArray(reading.photoIds)) reading.photoIds.forEach((id) => photoIds.add(id));
+    for (const pid of photoIds) {
+      try {
+        await deletePhoto(pid);
+      } catch (err) {
+        console.warn('Не удалось удалить фото:', pid, err);
+      }
+    }
+    await removeFromQueue(`q_${reading.id}`);
+    await deleteReading(reading.id);
+    // Добавляем задачу удаления в очередь синхронизации
+    await addToQueue({
+      id: `del_${reading.id}`,
+      action: 'deleteReading',
+      payload: { readingId: reading.id, meterType: reading.meterType }
+    });
+  }
+
+  async function exportAll() {
+    const settings = await getSettings();
+    const apartments = await getApartments();
+    const activeApartmentId = await getActiveApartmentId();
+    const activeApartment = apartments.find((a) => a.id === activeApartmentId) || apartments[0];
+    return {
+      version: APP_VERSION,
+      format: 'meter-control-backup',
+      apartments,
+      activeApartmentId,
+      exportedAt: new Date().toISOString(),
+      meters: activeApartment?.meters || await getMeters(),
+      tariffHistory: activeApartment?.tariffHistory || await getTariffHistory(),
+      settings: { ...settings, apiToken: '' },
+      readings: await getAllReadings(),
+      photos: await getAllPhotos(),
+      pendingPhotos: await getPendingPhotos()
+    };
+  }
+
+  async function inspectBackup(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('файл не содержит объект резервной копии');
+    }
+    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos', 'pendingPhotos'];
+    if (!known.some((k) => k in data)) {
+      throw new Error('в файле нет данных Meter Control');
+    }
+    const existing = await getAllReadings();
+    const existingIds = new Set(existing.map((r) => r.id));
+    const seenIds = new Set();
+    let newCount = 0;
+    let updateCount = 0;
+    let duplicateFileIds = 0;
+
+    if (Array.isArray(data.readings)) {
+      for (const r of data.readings) {
+        if (!r || typeof r !== 'object' || !r.id || !METER_TYPES.includes(r.meterType)) continue;
+        if (seenIds.has(r.id)) {
+          duplicateFileIds += 1;
+          continue;
+        }
+        seenIds.add(r.id);
+        if (existingIds.has(r.id)) updateCount += 1;
+        else newCount += 1;
+      }
+    }
+
+    return {
+      version: data.version || 'не указана',
+      exportedAt: data.exportedAt || '',
+      newCount,
+      updateCount,
+      duplicateFileIds,
+      tariffsCount: Array.isArray(data.tariffHistory) ? data.tariffHistory.length : 0,
+      photosCount: Array.isArray(data.photos) ? data.photos.length : 0,
+      pendingPhotosCount: Array.isArray(data.pendingPhotos) ? data.pendingPhotos.length : 0
+    };
+  }
+
+  async function importAll(data) {
+    await inspectBackup(data);
+    if (Array.isArray(data.apartments) && data.apartments.length) {
+      const current=await getApartments();const merged=new Map(current.map(a=>[a.id,a]));
+      data.apartments.forEach(a=>{if(a&&a.id)merged.set(a.id,a);});
+      await saveApartments(Array.from(merged.values()));
+    }
+    if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
+    if (!Array.isArray(data.apartments) && (data.meters || Array.isArray(data.tariffHistory))) {
+      const list=await getApartments();const active=await getActiveApartmentId();const apt=list.find(a=>a.id===active)||list[0];
+      if(apt){if(data.meters)apt.meters=data.meters;if(Array.isArray(data.tariffHistory))apt.tariffHistory=data.tariffHistory;await saveApartments(list);}
+      else {if(data.meters)await saveMeters(data.meters);if(Array.isArray(data.tariffHistory))await saveTariffHistory(data.tariffHistory);}
+    }
+
+    if (data.settings && typeof data.settings === 'object') {
+      const current = await getSettings();
+      const next = { ...current, ...data.settings };
+      if (!data.settings.apiToken) next.apiToken = current.apiToken;
+      await saveSettings(next);
+    }
+
+    const seen = new Set();
+    if (Array.isArray(data.readings)) {
+      for (const r of data.readings) {
+        if (!r || typeof r !== 'object' || !r.id) continue;
+        if (!METER_TYPES.includes(r.meterType)) continue;
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        const date = typeof r.date === 'string' ? r.date : '';
+        if (!date) continue;
+        const fallbackId=r.apartmentId||data.activeApartmentId||(await getActiveApartmentId());
+        await saveReading({ ...r, apartmentId:fallbackId, month:r.month||date.slice(0,7) });
+      }
+    }
+
+    if (Array.isArray(data.photos)) {
+      for (const p of data.photos) {
+        if (!p || typeof p !== 'object' || !p.id || typeof p.dataUrl !== 'string') continue;
+        await savePhoto(p);
+      }
+    }
+    if (Array.isArray(data.pendingPhotos)) {
+      for (const p of data.pendingPhotos) {
+        if (!p || typeof p !== 'object' || !p.id || typeof p.dataUrl !== 'string') continue;
+        await savePendingPhoto(p);
+      }
+    }
+  }
+
+  return {
+    APP_VERSION,
+    METER_TYPES,
+    DEFAULT_METERS,
+    openDB,
+    getMeters,
+    saveMeters,
+    getTariffHistory,
+    saveTariffHistory,
+    getSettings,
+    saveSettings,
+    getApartments,
+    saveApartments,
+    getActiveApartmentId,
+    setActiveApartmentId,
+    getBackupDirectoryHandle,
+    setBackupDirectoryHandle,
+    getAllReadings,
+    getReading,
+    saveReading,
+    deleteReading,
+    deleteReadingCascade,
+    savePhoto,
+    getPhoto,
+    deletePhoto,
+    getAllPhotos,
+    addToQueue,
+    getQueue,
+    removeFromQueue,
+    savePendingPhoto,
+    getPendingPhotos,
+    deletePendingPhoto,
+    exportAll,
+    inspectBackup,
+    importAll
+  };
+})();
+
+// Keep the visible header version tied to the application version constant.
+document.getElementById('app-version').textContent = Storage.APP_VERSION;
