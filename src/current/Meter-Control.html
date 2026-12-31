@@ -2195,6 +2195,7 @@ const App = (() => {
     updateVerifyCalc();
     updateDirtyBadges();
     Sync.processQueue(updateSyncBadge);
+    if (navigator.onLine) setTimeout(() => retryPendingOcrQueue(), 500);
   }
 
 
@@ -2432,6 +2433,7 @@ const App = (() => {
         <button class="rotate-photo" data-idx="${idx}" title="Повернуть на 90°" aria-label="Повернуть фото">↻</button>
         <button class="remove-photo" data-idx="${idx}" aria-label="Убрать фото">×</button>
         <small>${esc(p.fileName)}</small>
+        ${p.ocrResult && p.ocrResult.value !== null ? `<button class="btn btn-secondary btn-sm use-ocr-result" data-idx="${idx}">Использовать ${esc(p.ocrResult.value)}</button>` : `<small>${p.ocrStatus === 'failed' ? 'Не распознано — можно повторить позже' : p.ocrStatus === 'processing' ? 'Распознавание…' : 'Сохранено на устройстве'}</small>`}
       `;
       list.appendChild(div);
     });
@@ -2465,6 +2467,16 @@ const App = (() => {
         } catch (err) {
           showToast('Не удалось повернуть фото', 'error');
         }
+      };
+    });
+    list.querySelectorAll('.use-ocr-result').forEach((btn) => {
+      btn.onclick = () => {
+        const p = state.pendingPhotos[Number(btn.dataset.idx)];
+        if (!p || !p.ocrResult || p.ocrResult.value === null) return;
+        selectedOcrPhotoId = p.id; ocrBatchCompleted = true;
+        document.getElementById('verifyValue').value = p.ocrResult.value;
+        state.dirtyAdd = true; updateDirtyBadges(); updateVerifyCalc();
+        showToast('Распознанное значение подставлено. Проверьте его.');
       };
     });
     list.querySelectorAll('.remove-photo').forEach((btn) => {
@@ -2660,6 +2672,52 @@ const App = (() => {
       showToast('Обработано фото: '+results.length+'. Проверьте выбранное показание.');
     } finally { btn.disabled=state.pendingPhotos.length===0; }
   }
+  let pendingOcrRunning = false;
+  async function retryPendingOcrQueue() {
+    if (pendingOcrRunning || !navigator.onLine || !state.settings.gasUrl || !state.settings.aiConsent) return;
+    pendingOcrRunning = true;
+    let processed = 0;
+    try {
+      const pending = await Storage.getPendingPhotos();
+      for (const photo of pending) {
+        if (!photo || !photo.dataUrl || photo.ocrStatus === 'needs-review') continue;
+        if (photo.ocrStatus === 'processing') photo.ocrStatus = 'pending';
+        if (photo.nextRetryAt && Number(photo.nextRetryAt) > Date.now()) continue;
+        const apt = state.apartments.find(a => a.id === photo.apartmentId);
+        const meterConfig = apt?.meters?.[photo.meterType] || Storage.DEFAULT_METERS[photo.meterType];
+        if (!meterConfig || !photo.meterType) continue;
+        const aptReadings = state.allReadings.filter(r => r.apartmentId === photo.apartmentId && r.meterType === photo.meterType);
+        const prev = Calculations.getPreviousReading(photo.meterType, photo.date || localDateStr(), aptReadings, meterConfig, null);
+        photo.ocrStatus = 'processing';
+        photo.retryCount = Number(photo.retryCount || 0) + 1;
+        photo.lastOcrAttemptAt = new Date().toISOString();
+        await Storage.savePendingPhoto(photo);
+        try {
+          const result = await Recognition.recognize(photo.ocrDataUrl || photo.dataUrl, photo.meterType, state.settings, prev);
+          const value = normalizeOcrValue(result && result.value);
+          photo.ocrResult = { value, confidence: Math.round(numOr0(result && result.confidence) * 100) };
+          photo.ocrStatus = value === null ? 'failed' : 'needs-review';
+          photo.ocrError = value === null ? 'Сервер не вернул числовое показание' : '';
+          photo.nextRetryAt = value === null ? Date.now() + Math.min(3600000, 60000 * Math.pow(2, Math.min(photo.retryCount - 1, 6))) : null;
+        } catch (err) {
+          photo.ocrStatus = 'failed';
+          photo.ocrError = (err && err.message) || String(err);
+          photo.nextRetryAt = Date.now() + Math.min(3600000, 60000 * Math.pow(2, Math.min(photo.retryCount - 1, 6)));
+        }
+        await Storage.savePendingPhoto(photo);
+        processed += 1;
+        if (!navigator.onLine) break;
+      }
+      const all = await Storage.getPendingPhotos();
+      state.pendingCaptureCount = all.filter(p => p.apartmentId === state.activeApartmentId).length;
+      state.pendingPhotos = all.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
+      renderPhotoPreviews(); renderDashboard();
+      if (processed && document.getElementById('view-dashboard')?.classList.contains('active')) {
+        showToast('Фотографии обработаны. Проверьте распознанные показания.');
+      }
+    } finally { pendingOcrRunning = false; }
+  }
+
   async function openLiveCamera() {
     const modal=document.getElementById('liveCameraModal'),video=document.getElementById('liveCameraVideo');
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showToast('Встроенная камера недоступна. Открываем системную камеру.','error');document.getElementById('inputCamera').click();return;}
@@ -3688,8 +3746,9 @@ const App = (() => {
       } finally { input.value = ''; }
     };
 
-    window.addEventListener('online', () => Sync.processQueue(updateSyncBadge));
+    window.addEventListener('online', () => { Sync.processQueue(updateSyncBadge); retryPendingOcrQueue(); });
     window.addEventListener('offline', () => Sync.processQueue(updateSyncBadge));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) retryPendingOcrQueue(); });
   }
 
   async function init() {
