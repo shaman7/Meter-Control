@@ -114,7 +114,7 @@
     state.editId=null; state.selectedPendingId=null; await reload(); notify('Показание сохранено'); navigate('home');
   }
   function renderHistory() {
-    const types=['all'].concat(activeTypes()); const list=state.readings.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    const types=['all'].concat([...new Set(activeTypes().concat(state.readings.map(r=>r.meterType)))].filter(t=>TYPES.includes(t))); const list=state.readings.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
     $('mc2-main').innerHTML='<h2>История показаний</h2><div class="mc2-filter"><select id="mc2-history-type">'+types.map(t=>'<option value="'+t+'">'+(t==='all'?'Все счётчики':TITLES[t])+'</option>').join('')+'</select><input id="mc2-history-month" type="month" value="'+esc(state.month)+'"></div><div class="mc2-history-list" id="mc2-history-list"></div>';
     const paint=()=>{const type=$('mc2-history-type').value,month=$('mc2-history-month').value;const rows=list.filter(r=>(type==='all'||r.meterType===type)&&(!month||r.month===month));$('mc2-history-list').innerHTML=rows.length?rows.map(r=>'<button class="mc2-history-row" data-detail="'+esc(r.id)+'"><span><b>'+ICONS[r.meterType]+' '+TITLES[r.meterType]+'</b><small>'+esc(r.date)+'</small></span><span><b>'+fmt(r.currentValue)+'</b><small>Расход '+fmt(r.consumption)+' '+esc(meter(r.meterType).unit)+'</small></span><span>›</span></button>').join(''):'<div class="mc2-empty">За этот период записей нет.</div>';};
     $('mc2-history-type').onchange=paint;$('mc2-history-month').onchange=paint;paint();
