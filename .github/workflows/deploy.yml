@@ -80,8 +80,8 @@ jobs:
 
           html = source.read_text(encoding="utf-8")
           js_sources = {p.name: p.read_text(encoding="utf-8") for p in js_source.glob("*.js")}
-          combined_source = html + "\\n" + "\\n".join(js_sources.values())
-          match = re.search(r"const\\s+APP_VERSION\\s*=\\s*['\\\"]([^'\\\"]+)['\\\"]", combined_source)
+          combined_source = html + "\n" + "\n".join(js_sources.values())
+          match = re.search(r"const\s+APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", combined_source)
           if not match:
               raise SystemExit("ERROR: APP_VERSION constant not found in structured application source")
           if match.group(1) != version:
