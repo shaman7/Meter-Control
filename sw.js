@@ -1,5 +1,5 @@
 /* Meter Control PWA service worker */
-const CACHE_NAME = 'meter-control-pwa-v1.8.0';
+const CACHE_NAME = 'meter-control-pwa-v1.11.0';
 const APP_SHELL = [
   './index.html',
   './manifest.webmanifest',
