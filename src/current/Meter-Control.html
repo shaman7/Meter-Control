@@ -1458,7 +1458,8 @@ const Storage = (() => {
       tariffHistory: activeApartment?.tariffHistory || await getTariffHistory(),
       settings: { ...settings, apiToken: '' },
       readings: await getAllReadings(),
-      photos: await getAllPhotos()
+      photos: await getAllPhotos(),
+      pendingPhotos: await getPendingPhotos()
     };
   }
 
@@ -1466,7 +1467,7 @@ const Storage = (() => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('файл не содержит объект резервной копии');
     }
-    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos'];
+    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos', 'pendingPhotos'];
     if (!known.some((k) => k in data)) {
       throw new Error('в файле нет данных Meter Control');
     }
@@ -1497,7 +1498,8 @@ const Storage = (() => {
       updateCount,
       duplicateFileIds,
       tariffsCount: Array.isArray(data.tariffHistory) ? data.tariffHistory.length : 0,
-      photosCount: Array.isArray(data.photos) ? data.photos.length : 0
+      photosCount: Array.isArray(data.photos) ? data.photos.length : 0,
+      pendingPhotosCount: Array.isArray(data.pendingPhotos) ? data.pendingPhotos.length : 0
     };
   }
 
@@ -1540,6 +1542,12 @@ const Storage = (() => {
       for (const p of data.photos) {
         if (!p || typeof p !== 'object' || !p.id || typeof p.dataUrl !== 'string') continue;
         await savePhoto(p);
+      }
+    }
+    if (Array.isArray(data.pendingPhotos)) {
+      for (const p of data.pendingPhotos) {
+        if (!p || typeof p !== 'object' || !p.id || typeof p.dataUrl !== 'string') continue;
+        await savePendingPhoto(p);
       }
     }
   }
@@ -2174,7 +2182,7 @@ const App = (() => {
 
     const savedPendingPhotos = await Storage.getPendingPhotos();
     state.pendingPhotos = savedPendingPhotos.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
-    state.pendingCaptureCount = savedPendingPhotos.length;
+    state.pendingCaptureCount = savedPendingPhotos.filter(p => p.apartmentId === state.activeApartmentId).length;
     if (state.pendingPhotos.length) {
       const firstPending = state.pendingPhotos[0];
       if (firstPending.meterType) document.getElementById('addMeterType').value = firstPending.meterType;
@@ -2305,7 +2313,7 @@ const App = (() => {
   }
 
   async function finishApartmentWizard(){const d=wizardDraft,id="apt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));Storage.METER_TYPES.forEach(t=>{meters[t].active=d.meterTypes.includes(t);if(meters[t].active){meters[t].initialReading=Number(d.initial[t]||0);meters[t].tariff=Number(d.tariffs[t]??meters[t].tariff);}});const a={id,number:d.number,name:d.name||("Квартира "+d.number),meterTypes:d.meterTypes.slice(),meters,tariffHistory:[],meterProfiles:{},createdAt:new Date().toISOString()};state.apartments.push(a);await Storage.saveApartments(state.apartments);state.activeApartmentId=id;await Storage.setActiveApartmentId(id);wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");await loadApartmentData();showToast("Квартира создана. Добавьте эталонные фото счётчиков.");switchView("apartments",true);await openMeterProfileSetup(id);}
-  async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
+  async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();const pending=await Storage.getPendingPhotos();state.pendingPhotos=pending.filter(p=>p.apartmentId===a.id).map(p=>({...p,isPendingCapture:true,duplicate:Boolean(p.duplicate)}));state.pendingCaptureCount=state.pendingPhotos.length;renderPhotoPreviews();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
   async function switchApartment(id){if(id===state.activeApartmentId)return;if((state.dirtyAdd||state.dirtySettings)&&!confirm("Есть несохранённые изменения. Переключить квартиру без сохранения?")){updateApartmentSelectors();return;}state.dirtyAdd=false;state.dirtySettings=false;clearAddForm(true);state.activeApartmentId=id;await loadApartmentData();showToast("Квартира переключена");}
   async function renderBackupFolderStatus(){const e=document.getElementById("backupFolderStatus");if(!e)return;const h=await Storage.getBackupDirectoryHandle().catch(()=>null);e.textContent=h?"Папка резервных копий выбрана":"Папка не выбрана";}
   async function chooseBackupFolder(){if(!window.showDirectoryPicker){showToast("Выбор папки не поддерживается этим браузером. Используй экспорт JSON.","error");return;}try{const h=await window.showDirectoryPicker({mode:"readwrite"});await Storage.setBackupDirectoryHandle(h);renderBackupFolderStatus();showToast("Папка выбрана");}catch(e){if(e.name!=="AbortError")showToast("Не удалось выбрать папку: "+e.message,"error");}}
@@ -2541,6 +2549,7 @@ const App = (() => {
     }
     renderPhotoPreviews();
     updateVerifyCalc();
+    renderDashboard();
     if (failed > 0) showToast(`Не удалось обработать файлов: ${failed}`, 'error');
     if(smartCapturePending){smartCapturePending=false;if(state.pendingPhotos.length){if(state.settings.gasUrl&&state.settings.aiConsent)await runSmartOcr();else showToast('Фото добавлено. Для автоопределения настройте OCR или выберите тип вручную.');}else showToast('Не удалось обработать фото. Попробуйте ещё раз.','error');}
   }
@@ -3454,7 +3463,7 @@ const App = (() => {
     document.getElementById('btnOpenPendingCaptures').onclick = async () => {
       const allPending = await Storage.getPendingPhotos();
       state.pendingPhotos = allPending.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
-      state.pendingCaptureCount = allPending.length;
+      state.pendingCaptureCount = allPending.filter(p => p.apartmentId === state.activeApartmentId).length;
       if (state.pendingPhotos.length) {
         const first = state.pendingPhotos[0];
         document.getElementById('addMeterType').value = first.meterType || 'electricity';
