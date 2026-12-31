@@ -41,7 +41,7 @@
 | v1.9.0 | [Открыть](releases/v1.9.0/Meter-Control-v1.9.0.html) |
 | v1.10.0 | [Открыть](releases/v1.10.0/Meter-Control-v1.10.0.html) |
 | v1.10.1 | [Открыть](releases/v1.10.1/Meter-Control-v1.10.1.html) |
-| v2.0.0 (development) | [Открыть](releases/v2.0.0 (development)/Meter-Control-v2.0.0 (development).html) |
+| v2.0.0 (development) | [Исходники](src/current/) · preview в PR #19 |
 
 ## v2.0.0 (development) — точное OCR-кадрирование на увеличенном фото
 - Включение режима «Цифры» больше не сбрасывает масштаб, смещение и поворот.
