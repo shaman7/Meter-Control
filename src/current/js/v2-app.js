@@ -6,7 +6,7 @@
   const TYPES = ['electricity', 'water', 'gas'];
   const ICONS = { electricity: '⚡', water: '💧', gas: '🔥' };
   const TITLES = { electricity: 'Электричество', water: 'Вода', gas: 'Газ' };
-  const state = { apartments: [], apartmentId: null, meters: {}, tariffs: [], readings: [], pending: [], settings: {}, view: 'home', editId: null, selectedType: 'electricity', month: monthNow(), queueBusy: false };
+  const state = { apartments: [], apartmentId: null, meters: {}, tariffs: [], readings: [], pending: [], settings: {}, view: 'home', editId: null, selectedType: 'electricity', selectedPendingId: null, month: monthNow(), queueBusy: false };
   const $ = (id) => document.getElementById(id);
   function monthNow(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
   function dateNow() { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -104,13 +104,13 @@
     const tariff=tariffAt(type,date), consumption=value-prev, now=new Date().toISOString();
     const old=state.editId?state.readings.find(r=>r.id===state.editId):null;
     const reading={...(old||{}),id:old?old.id:uid('reading'),apartmentId:state.apartmentId,apartmentNumber:apt().number,meterType:type,date,month:date.slice(0,7),currentValue:value,previousValue:prev,consumption,tariff,cost:tariff>0?consumption*tariff:null,createdAt:old?old.createdAt:now,updatedAt:now,source:'manual',syncStatus:'local'};
-    const photos=state.pending.filter(p=>!p.meterType||p.meterType===type);
+    const photos=state.selectedPendingId?state.pending.filter(p=>p.id===state.selectedPendingId):[];
     const photoIds=[];
     for(const p of photos){const id=uid('photo');await Storage.savePhoto({id,dataUrl:p.dataUrl,ocrDataUrl:p.ocrDataUrl||null,fileName:p.fileName||'meter-photo',createdAt:p.capturedAt||now,meterType:type,date});photoIds.push(id);await Storage.deletePendingPhoto(p.id);}
     if(photoIds.length)reading.photoIds=photoIds;
     await Storage.saveReading(reading);
     await recalculateChain(type);
-    state.editId=null; await reload(); notify('Показание сохранено'); navigate('home');
+    state.editId=null; state.selectedPendingId=null; await reload(); notify('Показание сохранено'); navigate('home');
   }
   function renderHistory() {
     const types=['all'].concat(activeTypes()); const list=state.readings.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
@@ -125,7 +125,7 @@
   }
   async function renderPhotos(id) {const r=state.readings.find(x=>x.id===id),box=$('mc2-photo-view');if(!r||!box)return;const ids=Array.isArray(r.photoIds)?r.photoIds:(r.photoId?[r.photoId]:[]);const photos=[];for(const pid of ids){const p=await Storage.getPhoto(pid);if(p)photos.push(p);}box.innerHTML=photos.map(p=>'<img class="mc2-history-photo" src="'+p.dataUrl+'" alt="Фото счётчика">').join('')||'<p class="mc2-muted">Фото не прикреплены.</p>';}
   function renderQueue() {
-    $('mc2-main').innerHTML='<button class="mc2-back" data-action="home">← Главная</button><h2>Фотографии</h2><p class="mc2-muted">Снимки уже сохранены на этом устройстве. Ошибка распознавания не удаляет фото.</p><div class="mc2-queue-list">'+(state.pending.length?state.pending.map(p=>'<article class="mc2-queue-item"><img src="'+p.dataUrl+'" alt="Ожидающее фото"><div><b>'+esc(p.fileName||'Фото счётчика')+'</b><small>'+esc(p.date||'Дата не указана')+' · '+esc(p.ocrStatus||'Ожидает')+'</small><label>Тип счётчика<select data-pending-type="'+esc(p.id)+'">'+activeTypes().map(t=>'<option value="'+t+'" '+(p.meterType===t?'selected':'')+'>'+TITLES[t]+'</option>').join('')+'</select></label>'+(p.ocrError?'<small class="mc2-error">'+esc(p.ocrError)+'</small>':'')+(p.ocrResult&&p.ocrResult.value!=null?'<button data-use-ocr="'+esc(p.id)+'" class="mc2-link">Использовать '+esc(p.ocrResult.value)+'</button>':'<button data-retry-ocr="'+esc(p.id)+'" class="mc2-link">Повторить распознавание</button>')+'<button data-remove-pending="'+esc(p.id)+'" class="mc2-link mc2-error">Удалить фото</button></div></article>').join(''):'<div class="mc2-empty">Очередь пуста. Фото, снятые без интернета, появятся здесь.</div>')+'</div>';
+    $('mc2-main').innerHTML='<button class="mc2-back" data-action="home">← Главная</button><h2>Фотографии</h2><p class="mc2-muted">Снимки уже сохранены на этом устройстве. Ошибка распознавания не удаляет фото.</p><div class="mc2-queue-list">'+(state.pending.length?state.pending.map(p=>'<article class="mc2-queue-item"><img src="'+p.dataUrl+'" alt="Ожидающее фото"><div><b>'+esc(p.fileName||'Фото счётчика')+'</b><small>'+esc(p.date||'Дата не указана')+' · '+esc(p.ocrStatus||'Ожидает')+'</small><label>Тип счётчика<select data-pending-type="'+esc(p.id)+'">'+activeTypes().map(t=>'<option value="'+t+'" '+(p.meterType===t?'selected':'')+'>'+TITLES[t]+'</option>').join('')+'</select></label>'+(p.ocrError?'<small class="mc2-error">'+esc(p.ocrError)+'</small>':'')+(p.ocrResult&&p.ocrResult.value!=null?'<button data-use-ocr="'+esc(p.id)+'" class="mc2-link">Использовать '+esc(p.ocrResult.value)+'</button>':'<button data-retry-ocr="'+esc(p.id)+'" class="mc2-link">Повторить распознавание</button>')+'<button data-use-photo="'+esc(p.id)+'" class="mc2-link">Внести вручную с этим фото</button><button data-remove-pending="'+esc(p.id)+'" class="mc2-link mc2-error">Удалить фото</button></div></article>').join(''):'<div class="mc2-empty">Очередь пуста. Фото, снятые без интернета, появятся здесь.</div>')+'</div>';
     $('mc2-main').querySelectorAll('[data-pending-type]').forEach(el=>el.onchange=async()=>{const p=state.pending.find(x=>x.id===el.dataset.pendingType);if(p){p.meterType=el.value;p.ocrStatus='pending';p.ocrResult=null;await Storage.savePendingPhoto(p);}});
   }
   async function retryOcr(id) {
@@ -135,7 +135,8 @@
     p.ocrStatus='processing';await Storage.savePendingPhoto(p);renderQueue();
     try {const rows=state.readings.filter(r=>r.meterType===p.meterType).sort((a,b)=>String(b.date).localeCompare(String(a.date)));const prev=rows[0]?rows[0].currentValue:meter(p.meterType).initialReading;const result=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,p.meterType,state.settings,prev);const value=Number(String(result.value||'').replace(',','.'));p.ocrResult={value:Number.isFinite(value)?value:null,confidence:result.confidence};p.ocrStatus=Number.isFinite(value)?'needs-review':'failed';p.ocrError=Number.isFinite(value)?'':'Не удалось получить число';}catch(e){p.ocrStatus='failed';p.ocrError=e.message||String(e);}await Storage.savePendingPhoto(p);await reload();renderQueue();
   }
-  function useOcr(id) {const p=state.pending.find(x=>x.id===id);if(!p||!p.ocrResult||p.ocrResult.value==null)return;state.selectedType=p.meterType;state.editId=null;state._ocrValue=p.ocrResult.value;navigate('add');const f=$('mc2-reading-form');if(f){f.type.value=p.meterType;f.date.value=p.date||dateNow();f.value.value=p.ocrResult.value;}}
+  function usePhoto(id,value) {const p=state.pending.find(x=>x.id===id);if(!p)return;state.selectedType=p.meterType;state.selectedPendingId=p.id;state.editId=null;navigate('add');const f=$('mc2-reading-form');if(f){f.type.value=p.meterType;f.date.value=p.date||dateNow();f.value.value=value==null?'':value;}}
+  function useOcr(id) {const p=state.pending.find(x=>x.id===id);if(!p||!p.ocrResult||p.ocrResult.value==null)return;usePhoto(id,p.ocrResult.value);}
   function renderSettings() {
     $('mc2-main').innerHTML='<h2>Настройки</h2><section class="mc2-settings-card"><h3>Счётчики и тарифы</h3>'+activeTypes().map(t=>'<div class="mc2-setting-meter"><b>'+ICONS[t]+' '+TITLES[t]+'</b><label>Начальное показание<input type="number" step="0.001" min="0" data-initial="'+t+'" value="'+esc(meter(t).initialReading)+'"></label><label>Текущий тариф ('+esc(state.settings.currency||'₴')+')<input type="number" step="0.01" min="0" data-tariff="'+t+'" value="'+esc(meter(t).tariff)+'"></label></div>').join('')+'<button class="mc2-primary" data-action="save-meter-settings">Сохранить настройки счётчиков</button></section><section class="mc2-settings-card"><h3>История тарифов</h3><label>Счётчик<select id="mc2-tariff-type">'+activeTypes().map(t=>'<option value="'+t+'">'+TITLES[t]+'</option>').join('')+'</select></label><label>Новый тариф<input id="mc2-tariff-value" type="number" min="0" step="0.01"></label><label>Действует с<input id="mc2-tariff-date" type="date" value="'+dateNow()+'"></label><button class="mc2-secondary" data-action="add-tariff">Добавить тариф</button><div class="mc2-tariffs">'+state.tariffs.slice().sort((a,b)=>String(b.startDate).localeCompare(String(a.startDate))).map(t=>'<div>'+TITLES[t.meterType]+' · с '+esc(t.startDate)+' · '+esc(t.tariff)+' <span>('+esc(state.settings.currency||'₴')+')</span></div>').join('')+'</div></section><section class="mc2-settings-card"><h3>Резервная копия</h3><p>Обычная копия содержит показания и настройки. Полная — также фотографии и очередь.</p><button class="mc2-secondary" data-action="backup">Скачать резервную копию</button><label class="mc2-file-label">Восстановить из JSON<input id="mc2-restore" type="file" accept="application/json,.json"></label></section><section class="mc2-settings-card"><h3>Дополнительно</h3><p>Локальные данные хранятся на этом устройстве. Очистка данных сайта или браузера может удалить их. Регулярно сохраняйте резервную копию.</p><details><summary>Технические настройки OCR и синхронизации</summary><label>Google Apps Script URL<input id="mc2-gas-url" type="url" value="'+esc(state.settings.gasUrl||'')+'"></label><label><input id="mc2-ai-consent" type="checkbox" '+(state.settings.aiConsent?'checked':'')+'> Разрешить отправку фото на OCR-сервер</label><button class="mc2-secondary" data-action="save-advanced">Сохранить</button></details></section>';
     $('mc2-restore').onchange=restoreBackup;
@@ -156,11 +157,12 @@
     if(navigator.onLine&&state.settings.gasUrl&&state.settings.aiConsent){for(const id of added)await retryOcr(id);}
   }
   document.addEventListener('click',async e=>{
-    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
+    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-use-photo],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
     if(!b)return;
     if(b.dataset.view){navigate(b.dataset.view);return;}
     if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;navigate('add');return;}
     if(b.dataset.detail){state.editId=b.dataset.detail;navigate('detail');return;}
+    if(b.dataset.usePhoto){usePhoto(b.dataset.usePhoto,null);return;}
     if(b.dataset.useOcr){useOcr(b.dataset.useOcr);return;}
     if(b.dataset.retryOcr){await retryOcr(b.dataset.retryOcr);return;}
     if(b.dataset.removePending){const p=state.pending.find(x=>x.id===b.dataset.removePending);if(p&&confirm('Удалить это фото из очереди?')){await Storage.deletePendingPhoto(p.id);await reload();renderQueue();}return;}
