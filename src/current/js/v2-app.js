@@ -132,8 +132,8 @@
     const p=state.pending.find(x=>x.id===id); if(!p)return;
     if(!navigator.onLine){notify('Для OCR нужно подключение к интернету',true);return;}
     if(!state.settings.gasUrl||!state.settings.aiConsent){notify('OCR не настроен. Фото сохранено — можно ввести показание вручную.',true);return;}
-    p.ocrStatus='processing';await Storage.savePendingPhoto(p);renderQueue();
-    try {const rows=state.readings.filter(r=>r.meterType===p.meterType).sort((a,b)=>String(b.date).localeCompare(String(a.date)));const prev=rows[0]?rows[0].currentValue:meter(p.meterType).initialReading;const result=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,p.meterType,state.settings,prev);const value=Number(String(result.value||'').replace(',','.'));p.ocrResult={value:Number.isFinite(value)?value:null,confidence:result.confidence};p.ocrStatus=Number.isFinite(value)?'needs-review':'failed';p.ocrError=Number.isFinite(value)?'':'Не удалось получить число';}catch(e){p.ocrStatus='failed';p.ocrError=e.message||String(e);}await Storage.savePendingPhoto(p);await reload();renderQueue();
+    p.ocrStatus='processing';p.retryCount=n(p.retryCount)+1;p.lastOcrAttemptAt=new Date().toISOString();await Storage.savePendingPhoto(p);renderQueue();
+    try {const rows=state.readings.filter(r=>r.meterType===p.meterType).sort((a,b)=>String(b.date).localeCompare(String(a.date)));const prev=rows[0]?rows[0].currentValue:meter(p.meterType).initialReading;const result=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,p.meterType,state.settings,prev);const value=Number(String(result.value||'').replace(',','.'));p.ocrResult={value:Number.isFinite(value)?value:null,confidence:result.confidence};p.ocrStatus=Number.isFinite(value)?'needs-review':'failed';p.ocrError=Number.isFinite(value)?'':'Не удалось получить число';p.nextRetryAt=Number.isFinite(value)?null:Date.now()+Math.min(3600000,60000*Math.pow(2,Math.min(p.retryCount-1,6)));}catch(e){p.ocrStatus='failed';p.ocrError=e.message||String(e);p.nextRetryAt=Date.now()+Math.min(3600000,60000*Math.pow(2,Math.min(p.retryCount-1,6)));}await Storage.savePendingPhoto(p);await reload();renderQueue();
   }
   function usePhoto(id,value) {const p=state.pending.find(x=>x.id===id);if(!p)return;state.selectedType=p.meterType;state.selectedPendingId=p.id;state.editId=null;navigate('add');const f=$('mc2-reading-form');if(f){f.type.value=p.meterType;f.date.value=p.date||dateNow();f.value.value=value==null?'':value;}}
   function useOcr(id) {const p=state.pending.find(x=>x.id===id);if(!p||!p.ocrResult||p.ocrResult.value==null)return;usePhoto(id,p.ocrResult.value);}
@@ -184,9 +184,18 @@
   });
   $('mc2-apartment')?.addEventListener('change',async e=>{state.apartmentId=e.target.value;await Storage.setActiveApartmentId(state.apartmentId);state.editId=null;await reload();render();});
   document.addEventListener('change',e=>{if(e.target.id==='mc2-camera'||e.target.id==='mc2-gallery'){handleFiles(e.target.files).catch(err=>notify(err.message||String(err),true));e.target.value='';}});
+  async function resumePendingQueue() {
+    if(!navigator.onLine||!state.settings.gasUrl||!state.settings.aiConsent)return;
+    for(const p of state.pending.slice()) {
+      if(p.ocrStatus==='processing'){p.ocrStatus='pending';await Storage.savePendingPhoto(p);}
+      if((p.ocrStatus==='pending'||p.ocrStatus==='failed')&&(!p.nextRetryAt||Number(p.nextRetryAt)<=Date.now())) await retryOcr(p.id);
+    }
+  }
   async function init() {
-    try { await Storage.openDB(); await reload(); root(); render(); }
+    try { await Storage.openDB(); await reload(); root(); render(); await resumePendingQueue(); }
     catch(e){console.error('Meter Control v2 init failed',e);const box=document.createElement('div');box.className='mc2-fatal';box.textContent='Не удалось открыть локальную базу: '+(e.message||e);document.body.appendChild(box);}
   }
+  window.addEventListener('online',()=>{reload().then(resumePendingQueue).catch(e=>console.warn(e));});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reload().then(resumePendingQueue).catch(e=>console.warn(e));});
   document.addEventListener('DOMContentLoaded',init);
 })();
