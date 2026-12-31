@@ -1,0 +1,41 @@
+// Тестовый файл для проверки Firebase интеграции
+import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.0/firebase-app.js";
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/9.6.0/firebase-analytics.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/9.6.0/firebase-firestore.js";
+import { getStorage } from "https://www.gstatic.com/firebasejs/9.6.0/firebase-storage.js";
+
+// Ваша конфигурация (уже подключена из firebase-config.js)
+// const firebaseConfig = { ... };
+
+// Инициализация
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+const db = getFirestore(app);
+const storage = getStorage(app);
+
+console.log('✅ Firebase успешно инициализирован!');
+console.log('📊 Firestore доступен:', db !== null);
+console.log('📁 Storage доступен:', storage !== null);
+
+// Тестовое сохранение показания
+async function testSave() {
+  try {
+    const readingsCollection = collection(db, 'readings');
+    const docRef = await addDoc(readingsCollection, {
+      meterType: 'electricity',
+      currentValue: 1234.56,
+      previousValue: 1230.00,
+      consumption: 4.56,
+      tariff: 'standard',
+      cost: 5.20,
+      date: new Date().toISOString(),
+      month: '2024-01'
+    });
+    console.log('✅ Показание сохранено с ID:', docRef.id);
+  } catch (error) {
+    console.error('❌ Ошибка сохранения:', error);
+  }
+}
+
+// Запуск теста
+testSave();

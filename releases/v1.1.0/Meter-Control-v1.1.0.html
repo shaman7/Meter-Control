@@ -2,9 +2,21 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <meta name="theme-color" content="#0d1117" />
   <title>Meter Control v1.1.0</title>
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-firestore.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-storage.js"></script>
+  <script src="firebase-config.js"></script>
+  <!--- End Firebase SDK -->
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-firestore.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-storage.js"></script>
+  <script src="firebase-config.js"></script>
+  <!--- End Firebase SDK -->
   <style>
 :root {
   --bg: #0d1117;
@@ -110,8 +122,8 @@ body {
 }
 
 .dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   display: inline-block;
 }
@@ -178,6 +190,23 @@ body {
 @media (min-width: 560px) {
   .meters-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 559px) {
+  .meters-grid {
+    grid-template-columns: 1fr;
+  }
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+  .calc-summary > div {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .calc-summary > div > span,
+  .calc-summary > div > strong {
+    width: 100%;
+    text-align: left;
   }
 }
 
@@ -497,7 +526,7 @@ canvas {
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  padding: 4px 2px calc(4px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 2px calc(6px + env(safe-area-inset-bottom, 0px));
   z-index: 30;
 }
 
@@ -508,9 +537,11 @@ canvas {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  font-size: 0.66rem;
-  padding: 2px 0;
+  gap: 2px;
+  font-size: 0.62rem;
+  padding: 4px 0;
+  min-height: 40px;
+  min-width: 40px;
   cursor: pointer;
 }
 
