@@ -9,7 +9,6 @@ const APP_SHELL = [
   './js/recognition.js',
   './js/sync.js',
   './js/statistics.js',
-  './js/app.js',
   './js/pwa.js',
   './js/v2-app.js',
   './manifest.webmanifest',
