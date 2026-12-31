@@ -139,7 +139,30 @@
   function useOcr(id) {const p=state.pending.find(x=>x.id===id);if(!p||!p.ocrResult||p.ocrResult.value==null)return;usePhoto(id,p.ocrResult.value);}
   function renderSettings() {
     $('mc2-main').innerHTML='<h2>Настройки</h2><section class="mc2-settings-card"><h3>Счётчики и тарифы</h3>'+activeTypes().map(t=>'<div class="mc2-setting-meter"><b>'+ICONS[t]+' '+TITLES[t]+'</b><label>Начальное показание<input type="number" step="0.001" min="0" data-initial="'+t+'" value="'+esc(meter(t).initialReading)+'"></label><label>Текущий тариф ('+esc(state.settings.currency||'₴')+')<input type="number" step="0.01" min="0" data-tariff="'+t+'" value="'+esc(meter(t).tariff)+'"></label></div>').join('')+'<button class="mc2-primary" data-action="save-meter-settings">Сохранить настройки счётчиков</button></section><section class="mc2-settings-card"><h3>История тарифов</h3><label>Счётчик<select id="mc2-tariff-type">'+activeTypes().map(t=>'<option value="'+t+'">'+TITLES[t]+'</option>').join('')+'</select></label><label>Новый тариф<input id="mc2-tariff-value" type="number" min="0" step="0.01"></label><label>Действует с<input id="mc2-tariff-date" type="date" value="'+dateNow()+'"></label><button class="mc2-secondary" data-action="add-tariff">Добавить тариф</button><div class="mc2-tariffs">'+state.tariffs.slice().sort((a,b)=>String(b.startDate).localeCompare(String(a.startDate))).map(t=>'<div>'+TITLES[t.meterType]+' · с '+esc(t.startDate)+' · '+esc(t.tariff)+' <span>('+esc(state.settings.currency||'₴')+')</span></div>').join('')+'</div></section><section class="mc2-settings-card"><h3>Проверка и перенос старых данных</h3><p>Состояние: '+(state.migration&&state.migration.completed?'проверка завершена, контрольная копия сохранена':'проверка ещё не завершена')+' · показаний '+(state.migration?state.migration.readings:state.readings.length)+' · фото '+(state.migration?state.migration.photos:'—')+'</p><p>'+(state.migration&&state.migration.warnings.length?('Предупреждений: '+state.migration.warnings.length):'Ошибок связей не обнаружено')+'</p></section><section class="mc2-settings-card"><h3>Резервная копия</h3><p>Обычная копия содержит показания и настройки. Полная — также фотографии и очередь.</p><button class="mc2-secondary" data-action="backup">Скачать резервную копию</button><label class="mc2-file-label">Восстановить из JSON<input id="mc2-restore" type="file" accept="application/json,.json"></label></section><section class="mc2-settings-card"><h3>Дополнительно</h3><p>Локальные данные хранятся на этом устройстве. Очистка данных сайта или браузера может удалить их. Регулярно сохраняйте резервную копию.</p><details><summary>Технические настройки OCR и синхронизации</summary><label>Google Apps Script URL<input id="mc2-gas-url" type="url" value="'+esc(state.settings.gasUrl||'')+'"></label><label><input id="mc2-ai-consent" type="checkbox" '+(state.settings.aiConsent?'checked':'')+'> Разрешить отправку фото на OCR-сервер</label><button class="mc2-secondary" data-action="save-advanced">Сохранить</button></details></section>';
+    const aptRows=state.apartments.map(a=>'<div class="mc2-apartment-row"><span><b>'+esc(a.name||('Квартира '+a.number))+'</b><small>'+esc(a.number||'')+(a.archivedAt?' · архив':'')+'</small></span>'+(a.archivedAt?'<button class="mc2-link" data-restore-apartment="'+esc(a.id)+'">Восстановить</button>':'<button class="mc2-link" data-switch-apartment="'+esc(a.id)+'">Открыть</button>'+(state.apartments.filter(x=>!x.archivedAt).length>1?'<button class="mc2-link mc2-error" data-archive-apartment="'+esc(a.id)+'">В архив</button>':''))+'</div>').join('');
+    $('mc2-main').insertAdjacentHTML('afterbegin','<section class="mc2-settings-card"><h3>Квартиры</h3>'+aptRows+'<label>Номер новой квартиры<input id="mc2-new-apt-number" type="text" placeholder="Например, 12"></label><label>Название (необязательно)<input id="mc2-new-apt-name" type="text" placeholder="Дом, квартира"></label><button class="mc2-secondary" data-action="create-apartment">＋ Добавить квартиру</button></section>');
     $('mc2-restore').onchange=restoreBackup;
+  }
+  async function createApartment() {
+    const number=$('mc2-new-apt-number').value.trim(),name=$('mc2-new-apt-name').value.trim();
+    if(!number){notify('Укажи номер квартиры',true);return;}
+    if(state.apartments.some(a=>String(a.number).toLowerCase()===number.toLowerCase())){notify('Такая квартира уже есть',true);return;}
+    const id=uid('apt'),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));
+    state.apartments.push({id,number,name:name||('Квартира '+number),meterTypes:TYPES.slice(),meters,tariffHistory:[],createdAt:new Date().toISOString()});
+    await Storage.saveApartments(state.apartments);await Storage.setActiveApartmentId(id);await reload();renderSettings();notify('Квартира добавлена');
+  }
+  async function archiveApartment(id) {
+    const a=state.apartments.find(x=>x.id===id);if(!a||a.archivedAt)return;
+    if(state.apartments.filter(x=>!x.archivedAt).length<=1){notify('Нельзя архивировать последнюю квартиру',true);return;}
+    if(!confirm('Архивировать квартиру? Показания и фотографии сохранятся.'))return;
+    a.archivedAt=new Date().toISOString();await Storage.saveApartments(state.apartments);
+    if(state.apartmentId===id){const next=state.apartments.find(x=>!x.archivedAt);await Storage.setActiveApartmentId(next.id);}
+    await reload();renderSettings();notify('Квартира архивирована');
+  }
+  async function restoreApartment(id) {
+    const a=state.apartments.find(x=>x.id===id);if(!a||!a.archivedAt)return;
+    if(state.apartments.some(x=>x.id!==id&&!x.archivedAt&&String(x.number).toLowerCase()===String(a.number).toLowerCase())){notify('Квартира с таким номером уже существует',true);return;}
+    delete a.archivedAt;await Storage.saveApartments(state.apartments);await reload();renderSettings();notify('Квартира восстановлена');
   }
   async function saveMeterSettings() {
     for(const t of activeTypes()){const init=$('mc2-main').querySelector('[data-initial="'+t+'"]'),tar=$('mc2-main').querySelector('[data-tariff="'+t+'"]');const iv=Number(init.value),tv=Number(tar.value);if(!Number.isFinite(iv)||iv<0||!Number.isFinite(tv)||tv<0){notify('Проверь значения тарифов и показаний',true);return;}state.meters[t]={...meter(t),initialReading:iv,tariff:tv};}
@@ -162,6 +185,9 @@
     if(b.dataset.view){navigate(b.dataset.view);return;}
     if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;navigate('add');return;}
     if(b.dataset.detail){state.editId=b.dataset.detail;navigate('detail');return;}
+    if(b.dataset.switchApartment){state.apartmentId=b.dataset.switchApartment;await Storage.setActiveApartmentId(state.apartmentId);await reload();renderSettings();return;}
+    if(b.dataset.archiveApartment){await archiveApartment(b.dataset.archiveApartment);return;}
+    if(b.dataset.restoreApartment){await restoreApartment(b.dataset.restoreApartment);return;}
     if(b.dataset.usePhoto){usePhoto(b.dataset.usePhoto,null);return;}
     if(b.dataset.useOcr){useOcr(b.dataset.useOcr);return;}
     if(b.dataset.retryOcr){await retryOcr(b.dataset.retryOcr);return;}
@@ -175,6 +201,7 @@
     else if(action==='camera')$('mc2-camera').click();
     else if(action==='gallery')$('mc2-gallery').click();
     else if(action==='save-meter-settings')await saveMeterSettings();
+    else if(action==='create-apartment')await createApartment();
     else if(action==='add-tariff')await addTariff();
     else if(action==='backup')await backup();
     else if(action==='edit-reading')await editReading(b.dataset.id);
