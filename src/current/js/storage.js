@@ -1,7 +1,7 @@
 // === storage.js ===
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const APP_VERSION = '2.0.0';
   let db = null;
 
@@ -94,6 +94,9 @@ const Storage = (() => {
         }
         if (!database.objectStoreNames.contains('pendingPhotos')) {
           database.createObjectStore('pendingPhotos', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('snapshots')) {
+          database.createObjectStore('snapshots', { keyPath: 'id' });
         }
         if (!database.objectStoreNames.contains('kv')) {
           database.createObjectStore('kv', { keyPath: 'key' });
@@ -272,6 +275,60 @@ const Storage = (() => {
     });
   }
 
+  async function saveSnapshot(snapshot) {
+    return tx('snapshots', 'readwrite', (s) => s.put(snapshot));
+  }
+
+  async function getSnapshot(id) {
+    return tx('snapshots', 'readonly', (s) => s.get(id));
+  }
+
+  async function runV2Migration() {
+    const existing = await getKV('migrationV2', null);
+    if (existing && existing.completed) return existing;
+    const backup = await exportAll();
+    const apartmentIds = new Set((backup.apartments || []).map(a => a.id));
+    const readingIds = new Set();
+    const photoIds = new Set((backup.photos || []).map(p => p.id));
+    const warnings = [];
+    for (const r of backup.readings || []) {
+      if (!r || !r.id) throw new Error('Миграция остановлена: найдено показание без ID');
+      if (readingIds.has(r.id)) throw new Error('Миграция остановлена: повторяется ID показания ' + r.id);
+      readingIds.add(r.id);
+      if (!METER_TYPES.includes(r.meterType)) warnings.push('Неизвестный тип счётчика в записи ' + r.id);
+      if (r.apartmentId && apartmentIds.size && !apartmentIds.has(r.apartmentId)) warnings.push('Не найдена квартира для записи ' + r.id);
+      const linked = Array.isArray(r.photoIds) ? r.photoIds : (r.photoId ? [r.photoId] : []);
+      for (const id of linked) if (!photoIds.has(id)) warnings.push('Не найдено фото ' + id + ' для записи ' + r.id);
+    }
+    const pendingIds = new Set();
+    for (const p of backup.pendingPhotos || []) {
+      if (!p || !p.id) throw new Error('Миграция остановлена: фото в очереди без ID');
+      if (pendingIds.has(p.id)) throw new Error('Миграция остановлена: повторяется ID фото ' + p.id);
+      pendingIds.add(p.id);
+    }
+    const snapshot = {
+      id: 'meter-control-v2-migration',
+      type: 'pre-v2-migration',
+      createdAt: new Date().toISOString(),
+      databaseVersion: DB_VERSION,
+      backup
+    };
+    await saveSnapshot(snapshot);
+    const report = {
+      completed: true,
+      completedAt: new Date().toISOString(),
+      databaseVersion: DB_VERSION,
+      apartments: (backup.apartments || []).length,
+      readings: (backup.readings || []).length,
+      photos: (backup.photos || []).length,
+      pendingPhotos: (backup.pendingPhotos || []).length,
+      warnings,
+      snapshotId: snapshot.id
+    };
+    await setKV('migrationV2', report);
+    return report;
+  }
+
   async function exportAll() {
     const settings = await getSettings();
     const apartments = await getApartments();
@@ -413,6 +470,9 @@ const Storage = (() => {
     savePendingPhoto,
     getPendingPhotos,
     deletePendingPhoto,
+    saveSnapshot,
+    getSnapshot,
+    runV2Migration,
     exportAll,
     inspectBackup,
     importAll
