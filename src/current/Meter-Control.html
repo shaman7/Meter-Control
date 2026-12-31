@@ -2433,6 +2433,7 @@ const App = (() => {
         <button class="rotate-photo" data-idx="${idx}" title="Повернуть на 90°" aria-label="Повернуть фото">↻</button>
         <button class="remove-photo" data-idx="${idx}" aria-label="Убрать фото">×</button>
         <small>${esc(p.fileName)}</small>
+        ${p.isPendingCapture ? `<select class="input pending-meter-type" data-idx="${idx}" aria-label="Тип счётчика для фото"><option value="electricity">Электричество</option><option value="water">Вода</option><option value="gas">Газ</option></select>` : ''}
         ${p.ocrResult && p.ocrResult.value !== null ? `<button class="btn btn-secondary btn-sm use-ocr-result" data-idx="${idx}">Использовать ${esc(p.ocrResult.value)}</button>` : `<small>${p.ocrStatus === 'failed' ? 'Не распознано — можно повторить позже' : p.ocrStatus === 'processing' ? 'Распознавание…' : 'Сохранено на устройстве'}</small>`}
       `;
       list.appendChild(div);
@@ -2467,6 +2468,16 @@ const App = (() => {
         } catch (err) {
           showToast('Не удалось повернуть фото', 'error');
         }
+      };
+    });
+    list.querySelectorAll('.pending-meter-type').forEach((select) => {
+      const p = state.pendingPhotos[Number(select.dataset.idx)];
+      if (p) select.value = p.meterType || 'electricity';
+      select.onchange = async () => {
+        if (!p || !p.isPendingCapture) return;
+        p.meterType = select.value; p.ocrStatus = 'pending'; p.ocrResult = null; p.ocrError = ''; p.nextRetryAt = null;
+        await Storage.savePendingPhoto(p); selectedOcrPhotoId = null; ocrBatchCompleted = false;
+        showToast('Тип счётчика для фото изменён');
       };
     });
     list.querySelectorAll('.use-ocr-result').forEach((btn) => {
@@ -2639,7 +2650,6 @@ const App = (() => {
     if (!state.settings.gasUrl || !state.settings.aiConsent) { showToast('Для OCR откройте технические настройки подключения и разрешите отправку фото', 'error'); return; }
     const meterType = document.getElementById('addMeterType').value;
     const dateStr = document.getElementById('addDate').value;
-    const prev = Calculations.getPreviousReading(meterType, dateStr, state.readings, meterOf(meterType), state.editingId);
     const photos = state.pendingPhotos.slice(), results = [];
     selectedOcrPhotoId = null; ocrBatchCompleted = false;
     btn.disabled = true; box.classList.remove('hidden');
@@ -2647,14 +2657,18 @@ const App = (() => {
       for (let i=0;i<photos.length;i++) {
         box.textContent = 'Распознавание фото ' + (i+1) + ' из ' + photos.length + '…';
         const p=photos[i];
+        const photoMeterType=p.meterType||meterType;
+        const photoDate=p.date||dateStr;
+        const photoReadings=state.allReadings.filter(r=>r.apartmentId===p.apartmentId&&r.meterType===photoMeterType);
+        const photoPrev=Calculations.getPreviousReading(photoMeterType,photoDate,photoReadings,meterOf(photoMeterType),state.editingId);
         try {
-          const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,meterType,state.settings,prev);
+          const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,photoMeterType,state.settings,photoPrev);
           const value=normalizeOcrValue(r&&r.value), confidence=Math.round(numOr0(r&&r.confidence)*100);
-          results.push({photoId:p.id,fileName:p.fileName,value,confidence,error:null});
+          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,value,confidence,error:null});
           if (p.isPendingCapture) { p.ocrStatus=value===null?'failed':'needs-review'; p.ocrResult={value,confidence}; p.ocrError=value===null?'Сервер не вернул числовое показание':''; p.nextRetryAt=value===null?Date.now()+60000:null; await Storage.savePendingPhoto(p); }
         } catch(e) {
           const error=(e&&e.message)||String(e);
-          results.push({photoId:p.id,fileName:p.fileName,value:null,confidence:0,error});
+          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,value:null,confidence:0,error});
           if (p.isPendingCapture) { p.ocrStatus='failed'; p.ocrError=error; p.retryCount=Number(p.retryCount||0)+1; p.nextRetryAt=Date.now()+Math.min(3600000,60000*Math.pow(2,Math.min(p.retryCount-1,6))); await Storage.savePendingPhoto(p); }
         }
       }
@@ -2670,10 +2684,11 @@ const App = (() => {
           button.className='btn btn-secondary ocr-photo-result'+(x.photoId===selectedOcrPhotoId?' selected':'');
           button.disabled=x.value===null;
           button.innerHTML='<span>'+esc(x.fileName)+'<br><small>'+(x.value===null?'Нет результата':'Показание: '+esc(x.value)+' · '+x.confidence+'%')+(x.error?'<br>'+esc(x.error):'')+'</small></span><span>'+(x.photoId===selectedOcrPhotoId?'✓':'Выбрать')+'</span>';
-          button.onclick=()=>{selectedOcrPhotoId=x.photoId;document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
+          button.onclick=()=>{selectedOcrPhotoId=x.photoId;if(x.meterType)document.getElementById('addMeterType').value=x.meterType;document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
           list.appendChild(button);
         });
       };
+      if(best.meterType)document.getElementById('addMeterType').value=best.meterType;
       document.getElementById('verifyValue').value=best.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();
       showToast('Обработано фото: '+results.length+'. Проверьте выбранное показание.');
     } finally { btn.disabled=state.pendingPhotos.length===0; }
@@ -2919,7 +2934,14 @@ const App = (() => {
 
       await recalculateMeterChain(meterType);
       clearAddForm(true);
-      if (remainingPendingPhotos.length) { state.pendingPhotos=remainingPendingPhotos; renderPhotoPreviews(); }
+      if (remainingPendingPhotos.length) {
+        state.pendingPhotos=remainingPendingPhotos;
+        const nextPhoto=remainingPendingPhotos[0];
+        if(nextPhoto.meterType)document.getElementById('addMeterType').value=nextPhoto.meterType;
+        if(nextPhoto.date)document.getElementById('addDate').value=nextPhoto.date;
+        if(nextPhoto.month)document.getElementById('addMonth').value=nextPhoto.month;
+        renderPhotoPreviews();
+      }
       state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
       renderDashboard();
       updateVerifyCalc();
