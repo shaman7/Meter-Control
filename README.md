@@ -6,7 +6,7 @@
 
 ## Структура репозитория
 
-- `index.html` — стартовая страница GitHub Pages.
+- `index.html` — вспомогательная стартовая страница исходников; production `index.html` формируется workflow из актуального приложения.
 - `src/current/Meter-Control.html` — актуальный исходник приложения.
 - `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш.
 - `releases/` — архив версий приложения.
@@ -15,7 +15,7 @@
 
 ## Архив версий
 
-Все HTML-файлы ниже проверены по встроенному номеру версии. Текущий исходник v1.6.0 находится в `src/current/`.
+Все HTML-файлы ниже проверены по встроенному номеру версии. Текущий исходник v1.8.0 находится в `src/current/`.
 
 | Версия | Файл |
 |---|---|
@@ -49,7 +49,7 @@
 
 ## Документация
 
-- [Архитектура](docs/ARCHITECTURE.md)
+- [Публикация PWA и GitHub Pages](docs/DEPLOYMENT.md)\n- [Правила работы с проектом](AGENTS.md)\n- [Текущая версия и метаданные](version.json)\n- [Архитектура](docs/ARCHITECTURE.md)
 - [Настройка Google Apps Script](docs/SETUP.md)
 - [Реализация и состав функций](docs/IMPLEMENTATION.md)
 - [История изменений](CHANGELOG.md)
@@ -74,7 +74,7 @@
 - Офлайн-запуск после первой загрузки через Service Worker.
 - Данные и фотографии остаются в локальной IndexedDB; backend не обязателен.
 - Инструкция: [docs/PWA.md](docs/PWA.md).
-- GitHub Pages: включить в Settings → Pages, Deploy from a branch → `main` → `/ (root)`.
+- Публикация GitHub Pages выполняется через GitHub Actions; инструкция: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Постоянная ссылка всегда ведёт на последнюю версию из `main`.
 
 
 ## v1.6.0 — первый запуск и резервные копии
