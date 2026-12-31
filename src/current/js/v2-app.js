@@ -231,7 +231,7 @@
   }
   async function init() {
     try { await Storage.openDB(); state.migration=await Storage.runV2Migration(); await reload(); root(); render(); await resumePendingQueue(); }
-    catch(e){console.error('Meter Control v2 init failed',e);const box=document.createElement('div');box.className='mc2-fatal';box.textContent='Не удалось открыть локальную базу: '+(e.message||e);document.body.appendChild(box);}
+    catch(e){console.error('Meter Control v2 init failed',e);const box=document.createElement('div');box.className='mc2-fatal';box.textContent='Не удалось безопасно открыть данные Meter Control. Исходные записи не очищены. Проверь доступное место в хранилище и повтори запуск. Причина: '+(e.message||e);const retry=document.createElement('button');retry.className='mc2-secondary';retry.textContent='Повторить запуск';retry.onclick=()=>location.reload();box.appendChild(document.createElement('br'));box.appendChild(retry);document.body.appendChild(box);}
   }
   window.addEventListener('online',()=>{reload().then(resumePendingQueue).catch(e=>console.warn(e));});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reload().then(resumePendingQueue).catch(e=>console.warn(e));});
