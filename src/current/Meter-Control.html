@@ -28,7 +28,7 @@
       document.head.appendChild(appleIcon);
     }
   </script>
-  <title>Meter Control v1.7.0</title>
+  <title>Meter Control v1.8.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -735,6 +735,18 @@ canvas {
   .pwa-install-btn { padding: 0; width: 28px; height: 28px; font-size: 0; }
   .pwa-install-btn::after { content: '＋'; font-size: .9rem; }
 }
+  .live-camera-content { width:min(96vw,680px); max-height:92vh; overflow:auto; }
+  .live-camera-head,.live-camera-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+  #liveCameraVideo { display:block; width:100%; max-height:68vh; min-height:220px; object-fit:contain; background:#000; border-radius:12px; }
+  .live-camera-actions { justify-content:center; margin:12px 0 6px; }
+  .live-camera-actions .btn { min-width:130px; }
+  .photo-actions .btn { width:auto; flex:0 0 auto; }
+  #btnRunOcr,#btnConfirmSave,#btnClearForm { width:auto; min-width:0; }
+  .ocr-photo-results { display:grid; gap:7px; margin-top:10px; }
+  .ocr-photo-result { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; }
+  .ocr-photo-result.selected { border-color:var(--success); background:rgba(63,185,80,.12); }
+  .advanced-config { margin:10px 0; border:1px solid var(--border); border-radius:10px; padding:10px; }
+  .advanced-config summary { cursor:pointer; color:var(--muted); font-weight:600; }
   </style>
 </head>
 <body>
@@ -742,7 +754,7 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.7.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.8.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
@@ -809,10 +821,8 @@ canvas {
           </div>
 
           <div class="photo-actions">
-            <label class="btn btn-secondary">
-              📷 Камера
-              <input type="file" id="inputCamera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
-            </label>
+            <button class="btn btn-secondary" type="button" id="btnOpenLiveCamera">📷 Камера</button>
+            <input type="file" id="inputCamera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
             <label class="btn btn-secondary">
               🖼️ Галерея
               <input type="file" id="inputGallery" accept="image/jpeg,image/png,image/webp" multiple hidden />
@@ -957,20 +967,24 @@ canvas {
 
         <div class="card">
           <h2 class="section-title">Google Apps Script & AI/OCR</h2>
-          <div class="form-group">
-            <label for="gasUrl">Web App URL (Google Apps Script)</label>
-            <input type="url" id="gasUrl" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
-          </div>
-          <div class="form-group">
-            <label for="apiToken">Токен доступа (опционально)</label>
-            <input type="password" id="apiToken" class="input" placeholder="Задаётся в Script Properties" />
-          </div>
-          <div class="form-group checkbox-group">
-            <label>
-              <input type="checkbox" id="aiConsent" />
-              <span>Разрешить отправку фото в настроенный AI/OCR API и синхронизацию фото</span>
-            </label>
-          </div>
+          <details class="advanced-config">
+            <summary>Технические настройки подключения (скрыты по умолчанию)</summary>
+            <div class="form-group" style="margin-top:10px;">
+              <label for="gasUrl">Web App URL (Google Apps Script)</label>
+              <input type="url" id="gasUrl" class="input" placeholder="URL хранится локально в настройках приложения" />
+            </div>
+            <div class="form-group">
+              <label for="apiToken">Токен доступа (опционально)</label>
+              <input type="password" id="apiToken" class="input" placeholder="Клиентский токен доступа" autocomplete="off" />
+            </div>
+            <div class="form-group checkbox-group">
+              <label>
+                <input type="checkbox" id="aiConsent" />
+                <span>Разрешить отправку фото в настроенный AI/OCR API и синхронизацию фото</span>
+              </label>
+            </div>
+            <p class="hint">Секреты OCR API должны храниться в Script Properties на стороне Apps Script. Скрытие этого раздела — только упрощение интерфейса, не механизм защиты.</p>
+          </details>
           <div class="form-group">
             <label for="currencyLabel">Валюта отображения</label>
             <input type="text" id="currencyLabel" class="input" value="₴" />
@@ -1013,6 +1027,19 @@ canvas {
       <button class="nav-btn" data-view="stats"><span>📊</span><small>Аналитика</small></button>
       <button class="nav-btn" data-view="settings"><span>⚙️</span><small>Настройки</small></button>
     </nav>
+  </div>
+
+  <!-- Live Camera -->
+  <div id="liveCameraModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Камера счётчика">
+    <div class="modal-content live-camera-content">
+      <div class="live-camera-head"><strong>Съёмка счётчика</strong><button class="btn btn-secondary btn-sm" id="btnCloseLiveCamera" type="button">Закрыть</button></div>
+      <video id="liveCameraVideo" autoplay playsinline muted></video>
+      <div class="live-camera-actions">
+        <button class="btn btn-accent" id="btnCaptureLivePhoto" type="button">● Снять фото</button>
+        <button class="btn btn-secondary" id="btnFinishLiveCamera" type="button">Готово</button>
+      </div>
+      <p class="hint">Можно сделать несколько снимков подряд. Фото добавляются в общую ленту.</p>
+    </div>
   </div>
 
   <!-- Photo Modal -->
@@ -1095,7 +1122,7 @@ canvas {
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.7.0';
+  const APP_VERSION = '1.8.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -1963,6 +1990,9 @@ const App = (() => {
   let cropPointerStart = null;
   let wizardDraft = null;
   let smartCapturePending = false;
+  let liveCameraStream = null;
+  let selectedOcrPhotoId = null;
+  let ocrBatchCompleted = false;
 
   const METER_ICONS = { gas: '🔥', electricity: '⚡', water: '💧' };
 
@@ -2324,6 +2354,7 @@ const App = (() => {
           const rotated = await Camera.rotateImage(p.dataUrl, 90);
           p.dataUrl = rotated;
           delete p.ocrDataUrl;
+          selectedOcrPhotoId=null; ocrBatchCompleted=false;
           p.hash = await Camera.computeHash(rotated);
           state.dirtyAdd = true;
           updateDirtyBadges();
@@ -2347,6 +2378,8 @@ const App = (() => {
   async function handleFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
+    selectedOcrPhotoId = null; ocrBatchCompleted = false;
+    const ocrBox = document.getElementById('ocrStatusBox'); if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.textContent = ''; }
 
     const meterType = document.getElementById('addMeterType').value;
     const month = document.getElementById('addMonth').value || localMonthStr();
@@ -2475,41 +2508,51 @@ const App = (() => {
   async function runOcr() {
     const btn = document.getElementById('btnRunOcr');
     const box = document.getElementById('ocrStatusBox');
-    if (state.pendingPhotos.length === 0) {
-      showToast('Сначала добавьте фото счётчика', 'error');
-      return;
-    }
-
-    box.classList.remove('hidden');
-    box.textContent = 'Распознавание показаний... (обычно 5–20 секунд)';
-    btn.disabled = true;
-
+    if (!state.pendingPhotos.length) { showToast('Сначала добавьте фото счётчика', 'error'); return; }
+    if (!state.settings.gasUrl || !state.settings.aiConsent) { showToast('Для OCR откройте технические настройки подключения и разрешите отправку фото', 'error'); return; }
     const meterType = document.getElementById('addMeterType').value;
     const dateStr = document.getElementById('addDate').value;
     const prev = Calculations.getPreviousReading(meterType, dateStr, state.readings, meterOf(meterType), state.editingId);
-
+    const photos = state.pendingPhotos.slice(), results = [];
+    selectedOcrPhotoId = null; ocrBatchCompleted = false;
+    btn.disabled = true; box.classList.remove('hidden');
     try {
-      const firstPhoto = state.pendingPhotos[0];
-      const res = await Recognition.recognize(firstPhoto.ocrDataUrl || firstPhoto.dataUrl, meterType, state.settings, prev);
-      const value = normalizeOcrValue(res && res.value);
-      const conf = Math.round((numOr0(res && res.confidence)) * 100);
-      if (value !== null) {
-        document.getElementById('verifyValue').value = value;
-        state.dirtyAdd = true;
-        updateDirtyBadges();
-        updateVerifyCalc();
-        let msg = `Распознано: ${value} (уверенность: ${conf}%). Проверьте цифры перед сохранением!`;
-        if (state.pendingPhotos.length > 1) msg += ' Распознан только первый снимок.';
-        box.textContent = msg;
-      } else {
-        box.textContent = 'Не удалось уверенно распознать показание. Введите его вручную.';
+      for (let i=0;i<photos.length;i++) {
+        box.textContent = 'Распознавание фото ' + (i+1) + ' из ' + photos.length + '…';
+        const p=photos[i];
+        try {
+          const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,meterType,state.settings,prev);
+          results.push({photoId:p.id,fileName:p.fileName,value:normalizeOcrValue(r&&r.value),confidence:Math.round(numOr0(r&&r.confidence)*100),error:null});
+        } catch(e) { results.push({photoId:p.id,fileName:p.fileName,value:null,confidence:0,error:(e&&e.message)||String(e)}); }
       }
-    } catch (err) {
-      box.textContent = `Ошибка: ${(err && err.message) || err}. Введите показание вручную.`;
-    } finally {
-      btn.disabled = state.pendingPhotos.length === 0;
-    }
+      const valid=results.filter(x=>x.value!==null);
+      if(!valid.length){box.textContent='Не удалось распознать ни одно фото. Введите показание вручную или попробуйте кадрировать снимок.';return;}
+      const best=valid.slice().sort((x,y)=>y.confidence-x.confidence)[0];
+      selectedOcrPhotoId=best.photoId;ocrBatchCompleted=true;
+      const renderResults=()=>{
+        box.innerHTML='<strong>Результаты по каждому фото. Выберите снимок для этого показания:</strong><div class="ocr-photo-results" id="ocrPhotoResults"></div><p class="hint">К записи прикрепится только выбранное фото. Остальные останутся в ленте для следующих показаний.</p>';
+        const list=box.querySelector('#ocrPhotoResults');
+        results.forEach(x=>{
+          const button=document.createElement('button');button.type='button';
+          button.className='btn btn-secondary ocr-photo-result'+(x.photoId===selectedOcrPhotoId?' selected':'');
+          button.disabled=x.value===null;
+          button.innerHTML='<span>'+esc(x.fileName)+'<br><small>'+(x.value===null?'Нет результата':'Показание: '+esc(x.value)+' · '+x.confidence+'%')+(x.error?'<br>'+esc(x.error):'')+'</small></span><span>'+(x.photoId===selectedOcrPhotoId?'✓':'Выбрать')+'</span>';
+          button.onclick=()=>{selectedOcrPhotoId=x.photoId;document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
+          list.appendChild(button);
+        });
+      };
+      document.getElementById('verifyValue').value=best.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();
+      showToast('Обработано фото: '+results.length+'. Проверьте выбранное показание.');
+    } finally { btn.disabled=state.pendingPhotos.length===0; }
   }
+  async function openLiveCamera() {
+    const modal=document.getElementById('liveCameraModal'),video=document.getElementById('liveCameraVideo');
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showToast('Встроенная камера недоступна. Открываем системную камеру.','error');document.getElementById('inputCamera').click();return;}
+    try{liveCameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});video.srcObject=liveCameraStream;modal.classList.remove('hidden');await video.play().catch(()=>{});}
+    catch(e){showToast('Не удалось открыть камеру. Проверьте разрешение браузера.','error');document.getElementById('inputCamera').click();}
+  }
+  function closeLiveCamera(){if(liveCameraStream)liveCameraStream.getTracks().forEach(t=>t.stop());liveCameraStream=null;const v=document.getElementById('liveCameraVideo');if(v)v.srcObject=null;document.getElementById('liveCameraModal').classList.add('hidden');}
+  async function captureLivePhoto(){const v=document.getElementById('liveCameraVideo');if(!liveCameraStream||!v.videoWidth){showToast('Камера ещё не готова','error');return;}const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0,c.width,c.height);c.toBlob(async blob=>{if(!blob){showToast('Не удалось сделать снимок','error');return;}await handleFiles([new File([blob],'camera-'+Date.now()+'.jpg',{type:'image/jpeg'})]);showToast('Фото добавлено. Можно снять следующий счётчик.');},'image/jpeg',.92);}
 
   function refreshPendingPhotoNames() {
     const meterType = document.getElementById('addMeterType').value;
@@ -2527,6 +2570,8 @@ const App = (() => {
     state.editingId = null;
     state.dirtyAdd = false;
     state.pendingPhotos = [];
+    selectedOcrPhotoId = null;
+    ocrBatchCompleted = false;
     document.getElementById('verifyValue').value = '';
     document.getElementById('oldFinalValue').value = '';
     document.getElementById('isMeterReplaced').checked = false;
@@ -2646,8 +2691,9 @@ const App = (() => {
       const previousPhotoIds = new Set(previousReading
         ? (Array.isArray(previousReading.photoIds) && previousReading.photoIds.length ? previousReading.photoIds : (previousReading.photoId ? [previousReading.photoId] : []))
         : []);
+      const photosForReading = ocrBatchCompleted && selectedOcrPhotoId ? state.pendingPhotos.filter(p=>p.id===selectedOcrPhotoId) : state.pendingPhotos;
       const photoIds = [];
-      for (const p of state.pendingPhotos) {
+      for (const p of photosForReading) {
         p.apartmentId=state.activeApartmentId;p.apartmentNumber=activeApartment()?.number||'';
         await Storage.savePhoto(p);
         photoIds.push(p.id);
@@ -2679,7 +2725,8 @@ const App = (() => {
       for (const oldPhotoId of previousPhotoIds) {
         if (!photoIds.includes(oldPhotoId)) await Storage.deletePhoto(oldPhotoId);
       }
-      const photosToSend = state.settings.aiConsent ? state.pendingPhotos : [];
+      const remainingPendingPhotos = ocrBatchCompleted && selectedOcrPhotoId ? state.pendingPhotos.filter(p=>p.id!==selectedOcrPhotoId) : [];
+      const photosToSend = state.settings.aiConsent ? photosForReading : [];
       await Storage.addToQueue({
         id: `q_${reading.id}`,
         action: 'syncReading',
@@ -2688,11 +2735,12 @@ const App = (() => {
 
       await recalculateMeterChain(meterType);
       clearAddForm(true);
+      if (remainingPendingPhotos.length) { state.pendingPhotos=remainingPendingPhotos; renderPhotoPreviews(); }
       state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
       renderDashboard();
       updateVerifyCalc();
-      showToast('Показание сохранено!');
-      switchView('dashboard', true);
+      if (remainingPendingPhotos.length) { showToast('Показание сохранено. Осталось фото: '+remainingPendingPhotos.length+'. Выберите следующий тип счётчика.'); switchView('add', true); }
+      else { showToast('Показание сохранено!'); switchView('dashboard', true); }
       Sync.processQueue(updateSyncBadge);
     } catch (err) {
       showToast('Не удалось сохранить: ' + ((err && err.message) || err), 'error');
@@ -3242,19 +3290,25 @@ const App = (() => {
     document.getElementById('btnChooseBackupFolder').onclick=chooseBackupFolder;
     document.getElementById('btnSaveBackupFolder').onclick=saveBackupToFolder;
     document.getElementById('btnQuickAdd').onclick = () => switchView('add');
-    document.getElementById('btnSmartCapture').onclick = () => { smartCapturePending=true; clearAddForm(true); switchView('add'); document.getElementById('inputCamera').click(); };
+    document.getElementById('btnSmartCapture').onclick = () => { smartCapturePending=false; clearAddForm(true); switchView('add'); openLiveCamera(); };
+    document.getElementById('btnOpenLiveCamera').onclick = openLiveCamera;
+    document.getElementById('btnCloseLiveCamera').onclick = closeLiveCamera;
+    document.getElementById('btnFinishLiveCamera').onclick = closeLiveCamera;
+    document.getElementById('btnCaptureLivePhoto').onclick = captureLivePhoto;
     document.getElementById('btnCopyReadings').onclick = copyReadingsSummary;
 
     document.getElementById('inputCamera').onchange = (e) => { if(e.target.files&&e.target.files.length)handleFiles(e.target.files);else smartCapturePending=false; e.target.value = ''; };
     document.getElementById('inputGallery').onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
 
-    document.getElementById('addMeterType').onchange = () => { refreshPendingPhotoNames(); updateVerifyCalc(); };
+    document.getElementById('addMeterType').onchange = () => { selectedOcrPhotoId=null; ocrBatchCompleted=false; const box=document.getElementById('ocrStatusBox');box.classList.add('hidden');box.textContent='';refreshPendingPhotoNames();updateVerifyCalc(); };
     document.getElementById('addDate').onchange = () => {
       const d = document.getElementById('addDate').value;
       if (d) document.getElementById('addMonth').value = d.slice(0, 7);
+      selectedOcrPhotoId=null; ocrBatchCompleted=false; const box=document.getElementById('ocrStatusBox');box.classList.add('hidden');box.textContent='';
       updateVerifyCalc();
     };
     document.getElementById('addMonth').onchange = () => {
+      selectedOcrPhotoId=null; ocrBatchCompleted=false; const ocrBox=document.getElementById('ocrStatusBox');ocrBox.classList.add('hidden');ocrBox.textContent='';
       const month = document.getElementById('addMonth').value;
       const dateInput = document.getElementById('addDate');
       if (/^\d{4}-\d{2}$/.test(month) && (!dateInput.value || dateInput.value.slice(0, 7) !== month)) {
@@ -3321,7 +3375,7 @@ const App = (() => {
       const p=modalPhotos[modalIndex],img=document.getElementById('modalImage'); if(!p||!img.naturalWidth||!modalCropRect||modalCropRect.w<.015||modalCropRect.h<.015)return;
       try{const sx=Math.round(modalCropRect.x*img.naturalWidth),sy=Math.round(modalCropRect.y*img.naturalHeight),sw=Math.max(1,Math.round(modalCropRect.w*img.naturalWidth)),sh=Math.max(1,Math.round(modalCropRect.h*img.naturalHeight));
       const c=document.createElement('canvas');c.width=Math.min(sw,1600);c.height=Math.max(1,Math.round(sh*c.width/sw));
-      c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);p.ocrDataUrl=c.toDataURL('image/jpeg',.92);
+      c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);p.ocrDataUrl=c.toDataURL('image/jpeg',.92);selectedOcrPhotoId=null;ocrBatchCompleted=false;
       cropMode=false;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalSelectCrop').classList.remove('btn-success');document.getElementById('btnModalSelectCrop').textContent='▣ Цифры';document.getElementById('modalImgWrap').style.cursor='';showToast('Фрагмент выбран для OCR. Оригинал фото сохранён.');
       }catch(err){showToast('Не удалось подготовить фрагмент для OCR','error');}
     };
