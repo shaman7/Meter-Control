@@ -406,7 +406,7 @@ const Storage = (() => {
     const currentSettings = await getSettings();
     const backupHandle = await getBackupDirectoryHandle();
     const snapshot = {
-      id: 'pre-restore-' + Date.now(),
+      id: 'meter-control-pre-restore-latest',
       type: 'pre-restore',
       createdAt: new Date().toISOString(),
       databaseVersion: DB_VERSION,
