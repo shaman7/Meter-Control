@@ -148,3 +148,27 @@ test('invalid month is rejected', () => {
   });
   assert.equal(result.available, false);
 });
+
+test('a dated initial reading can serve as the exact first-day boundary', () => {
+  const result = calc.calculateCalendarMonth({
+    meterType: 'electricity',
+    month: '2026-01',
+    readings: [reading('2026-02-01', 150)],
+    meters: { electricity: { initialReading: 100, initialDate: '2026-01-01', tariff: 3 } },
+    tariffHistory: []
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.consumption, 50);
+  assert.equal(result.cost, 150);
+});
+
+test('an undated initial reading is not treated as a calendar boundary', () => {
+  const result = calc.calculateCalendarMonth({
+    meterType: 'electricity',
+    month: '2026-01',
+    readings: [reading('2026-02-01', 150)],
+    meters: { electricity: { initialReading: 100, tariff: 3 } },
+    tariffHistory: []
+  });
+  assert.equal(result.available, false);
+});
