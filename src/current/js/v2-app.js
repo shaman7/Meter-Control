@@ -67,7 +67,7 @@
   function homeCard(type) {
     const m=meter(type), last=latest(type), month=exactMonth(type,state.month);
     const cost=month&&month.cost!==null?money(month.cost):(month?'Тариф не определён':'Недостаточно данных');
-    return '<article class="mc2-meter"><div class="mc2-meter-top"><span>'+ICONS[type]+' '+esc(m.name||TITLES[type])+'</span><small>'+esc(m.unit)+'</small></div><div class="mc2-reading">'+(last?fmt(last.currentValue):fmt(m.initialReading))+'</div><div class="mc2-muted">'+(last?'Последнее показание · '+esc(last.date):'Показаний пока нет')+'</div><div class="mc2-facts"><span>Расход за месяц</span><strong>'+(month?fmt(month.consumption)+' '+esc(m.unit):'Недостаточно данных')+'</strong><span>Стоимость</span><strong>'+esc(cost)+'</strong></div><button class="mc2-primary" data-add="'+type+'">＋ Внести показание</button></article>';
+    return '<article class="mc2-meter"><div class="mc2-meter-top"><span>'+ICONS[type]+' '+esc(m.name||TITLES[type])+'</span><small>'+esc(m.unit)+'</small></div><div class="mc2-reading">'+(last?fmt(last.currentValue):fmt(m.initialReading))+'</div><div class="mc2-muted">'+(last?'Последнее показание · '+esc(last.date):(m.initialDate?'Начальное показание · '+esc(m.initialDate):'Показаний пока нет'))+'</div><div class="mc2-facts"><span>Расход за месяц</span><strong>'+(month?fmt(month.consumption)+' '+esc(m.unit):'Недостаточно данных')+'</strong><span>Стоимость</span><strong>'+esc(cost)+'</strong></div><button class="mc2-primary" data-add="'+type+'">＋ Внести показание</button></article>';
   }
   function renderAdd() {
     const editing=state.editId?state.readings.find(r=>r.id===state.editId):null;
