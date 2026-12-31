@@ -1,0 +1,183 @@
+name: Deploy Meter Control PWA
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "sw.js"
+      - "manifest.webmanifest"
+      - "icons/**"
+      - "version.json"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "sw.js"
+      - "manifest.webmanifest"
+      - "icons/**"
+      - "version.json"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meter-control-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Package and validate PWA
+    runs-on: ubuntu-latest
+    outputs:
+      app_version: ${{ steps.version.outputs.app_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package application for GitHub Pages
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import shutil
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          root = Path(".")
+          dist = root / "dist"
+          source = root / "src/current/Meter-Control.html"
+          version_file = root / "version.json"
+          sw_source = root / "sw.js"
+
+          if not source.is_file():
+              raise SystemExit("ERROR: application source not found: " + str(source))
+          if not version_file.is_file():
+              raise SystemExit("ERROR: version.json is missing")
+          if not sw_source.is_file():
+              raise SystemExit("ERROR: sw.js is missing")
+
+          metadata = json.loads(version_file.read_text(encoding="utf-8"))
+          version = str(metadata.get("version", "")).strip()
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              raise SystemExit("ERROR: version.json must contain a semantic version (x.y.z)")
+
+          html = source.read_text(encoding="utf-8")
+          match = re.search(r"const\s+APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", html)
+          if not match:
+              raise SystemExit("ERROR: APP_VERSION constant not found in application HTML")
+          if match.group(1) != version:
+              raise SystemExit(f"ERROR: version mismatch: HTML={match.group(1)}, version.json={version}")
+
+          title_match = re.search(r"<title>Meter Control v([^<]+)</title>", html, re.IGNORECASE)
+          if not title_match or title_match.group(1).strip() != version:
+              raise SystemExit("ERROR: HTML title version does not match version.json")
+
+          replacements = {
+              "../../manifest.webmanifest": "./manifest.webmanifest",
+              "../../icons/meter-control.svg": "./icons/meter-control.svg",
+              "navigator.serviceWorker.register('../../sw.js', { scope: '../../' })":
+                  "navigator.serviceWorker.register('./sw.js', { scope: './' })",
+          }
+          for old, new in replacements.items():
+              if old not in html:
+                  raise SystemExit("ERROR: expected nested PWA path not found: " + old)
+              html = html.replace(old, new)
+
+          if "../../" in html:
+              raise SystemExit("ERROR: unresolved parent-relative path remains in generated index.html")
+
+          if dist.exists():
+              shutil.rmtree(dist)
+          (dist / "src/current").mkdir(parents=True)
+          (dist / "icons").mkdir(parents=True)
+
+          (dist / "index.html").write_text(html, encoding="utf-8")
+          shutil.copy2(source, dist / "src/current/Meter-Control.html")
+          shutil.copy2(root / "manifest.webmanifest", dist / "manifest.webmanifest")
+          shutil.copy2(root / "icons/meter-control.svg", dist / "icons/meter-control.svg")
+
+          sw = sw_source.read_text(encoding="utf-8")
+          sw, count = re.subn(
+              r"const CACHE_NAME = ['\"]meter-control-pwa-[^'\"]+['\"];",
+              f"const CACHE_NAME = 'meter-control-pwa-v{version}';",
+              sw,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("ERROR: could not align Service Worker cache name with version.json")
+          (dist / "sw.js").write_text(sw, encoding="utf-8")
+
+          metadata["build"] = {
+              "commit": os.environ.get("GITHUB_SHA", "local"),
+              "runNumber": os.environ.get("GITHUB_RUN_NUMBER", "local"),
+              "builtAt": datetime.now(timezone.utc).isoformat(),
+          }
+          (dist / "version.json").write_text(
+              json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          (dist / ".nojekyll").write_text("", encoding="utf-8")
+
+          required = [
+              "index.html",
+              "sw.js",
+              "manifest.webmanifest",
+              "version.json",
+              "icons/meter-control.svg",
+              "src/current/Meter-Control.html",
+          ]
+          missing = [item for item in required if not (dist / item).is_file()]
+          if missing:
+              raise SystemExit("ERROR: incomplete Pages artifact: " + ", ".join(missing))
+
+          print(f"Prepared Meter Control PWA v{version}")
+          print("Validated deployment files: " + ", ".join(required))
+          PY
+
+      - name: Export application version
+        id: version
+        shell: bash
+        run: |
+          APP_VERSION="$(python3 -c "import json; print(json.load(open('version.json', encoding='utf-8'))['version'])")"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify published version endpoint
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_VERSION: ${{ needs.build.outputs.app_version }}
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 "$PAGE_URL/version.json" -o /tmp/meter-control-version.json
+          ACTUAL_VERSION="$(python3 -c "import json; print(json.load(open('/tmp/meter-control-version.json', encoding='utf-8'))['version'])")"
+          echo "Expected version: $EXPECTED_VERSION"
+          echo "Published version: $ACTUAL_VERSION"
+          test "$ACTUAL_VERSION" = "$EXPECTED_VERSION"
