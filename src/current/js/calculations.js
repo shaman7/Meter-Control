@@ -60,7 +60,11 @@ const Calculations = (() => {
       const ca = a.createdAt || '', cb = b.createdAt || '';
       return ca < cb ? -1 : ca > cb ? 1 : 0;
     });
-    const from = rows.filter(r => r.date === start).slice(-1)[0];
+    const configuredMeter = (meters || {})[meterType] || {};
+    const actualFrom = rows.filter(r => r.date === start).slice(-1)[0];
+    const from = actualFrom || (configuredMeter.initialDate === start && Number.isFinite(Number(configuredMeter.initialReading))
+      ? { date: start, currentValue: Number(configuredMeter.initialReading), isMeterReplaced: false, isInitial: true }
+      : null);
     const to = rows.filter(r => r.date === endExclusive).slice(-1)[0];
     if (!from || !to) {
       return { available: false, consumption: null, cost: null, tariff: null, reason: 'Нет показаний на границах месяца' };
