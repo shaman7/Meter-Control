@@ -2485,6 +2485,8 @@ const App = (() => {
         const p = state.pendingPhotos[Number(btn.dataset.idx)];
         if (!p || !p.ocrResult || p.ocrResult.value === null) return;
         selectedOcrPhotoId = p.id; ocrBatchCompleted = true;
+        if (p.meterType) document.getElementById('addMeterType').value = p.meterType;
+        if (p.date) { document.getElementById('addDate').value = p.date; document.getElementById('addMonth').value = p.month || p.date.slice(0,7); }
         document.getElementById('verifyValue').value = p.ocrResult.value;
         state.dirtyAdd = true; updateDirtyBadges(); updateVerifyCalc();
         showToast('Распознанное значение подставлено. Проверьте его.');
@@ -2664,11 +2666,11 @@ const App = (() => {
         try {
           const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,photoMeterType,state.settings,photoPrev);
           const value=normalizeOcrValue(r&&r.value), confidence=Math.round(numOr0(r&&r.confidence)*100);
-          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,value,confidence,error:null});
+          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,date:photoDate,month:p.month,value,confidence,error:null});
           if (p.isPendingCapture) { p.ocrStatus=value===null?'failed':'needs-review'; p.ocrResult={value,confidence}; p.ocrError=value===null?'Сервер не вернул числовое показание':''; p.nextRetryAt=value===null?Date.now()+60000:null; await Storage.savePendingPhoto(p); }
         } catch(e) {
           const error=(e&&e.message)||String(e);
-          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,value:null,confidence:0,error});
+          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,date:photoDate,month:p.month,value:null,confidence:0,error});
           if (p.isPendingCapture) { p.ocrStatus='failed'; p.ocrError=error; p.retryCount=Number(p.retryCount||0)+1; p.nextRetryAt=Date.now()+Math.min(3600000,60000*Math.pow(2,Math.min(p.retryCount-1,6))); await Storage.savePendingPhoto(p); }
         }
       }
@@ -2684,11 +2686,12 @@ const App = (() => {
           button.className='btn btn-secondary ocr-photo-result'+(x.photoId===selectedOcrPhotoId?' selected':'');
           button.disabled=x.value===null;
           button.innerHTML='<span>'+esc(x.fileName)+'<br><small>'+(x.value===null?'Нет результата':'Показание: '+esc(x.value)+' · '+x.confidence+'%')+(x.error?'<br>'+esc(x.error):'')+'</small></span><span>'+(x.photoId===selectedOcrPhotoId?'✓':'Выбрать')+'</span>';
-          button.onclick=()=>{selectedOcrPhotoId=x.photoId;if(x.meterType)document.getElementById('addMeterType').value=x.meterType;document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
+          button.onclick=()=>{selectedOcrPhotoId=x.photoId;if(x.meterType)document.getElementById('addMeterType').value=x.meterType;if(x.date){document.getElementById('addDate').value=x.date;document.getElementById('addMonth').value=x.month||x.date.slice(0,7);}document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
           list.appendChild(button);
         });
       };
       if(best.meterType)document.getElementById('addMeterType').value=best.meterType;
+      if(best.date){document.getElementById('addDate').value=best.date;document.getElementById('addMonth').value=best.month||best.date.slice(0,7);}
       document.getElementById('verifyValue').value=best.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();
       showToast('Обработано фото: '+results.length+'. Проверьте выбранное показание.');
     } finally { btn.disabled=state.pendingPhotos.length===0; }
