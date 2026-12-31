@@ -2649,8 +2649,14 @@ const App = (() => {
         const p=photos[i];
         try {
           const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,meterType,state.settings,prev);
-          results.push({photoId:p.id,fileName:p.fileName,value:normalizeOcrValue(r&&r.value),confidence:Math.round(numOr0(r&&r.confidence)*100),error:null});
-        } catch(e) { results.push({photoId:p.id,fileName:p.fileName,value:null,confidence:0,error:(e&&e.message)||String(e)}); }
+          const value=normalizeOcrValue(r&&r.value), confidence=Math.round(numOr0(r&&r.confidence)*100);
+          results.push({photoId:p.id,fileName:p.fileName,value,confidence,error:null});
+          if (p.isPendingCapture) { p.ocrStatus=value===null?'failed':'needs-review'; p.ocrResult={value,confidence}; p.ocrError=value===null?'Сервер не вернул числовое показание':''; p.nextRetryAt=value===null?Date.now()+60000:null; await Storage.savePendingPhoto(p); }
+        } catch(e) {
+          const error=(e&&e.message)||String(e);
+          results.push({photoId:p.id,fileName:p.fileName,value:null,confidence:0,error});
+          if (p.isPendingCapture) { p.ocrStatus='failed'; p.ocrError=error; p.retryCount=Number(p.retryCount||0)+1; p.nextRetryAt=Date.now()+Math.min(3600000,60000*Math.pow(2,Math.min(p.retryCount-1,6))); await Storage.savePendingPhoto(p); }
+        }
       }
       const valid=results.filter(x=>x.value!==null);
       if(!valid.length){box.textContent='Не удалось распознать ни одно фото. Введите показание вручную или попробуйте кадрировать снимок.';return;}
