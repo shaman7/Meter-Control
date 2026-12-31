@@ -821,6 +821,11 @@ canvas {
         </div>
 
         <div id="dashboardStatus" class="dashboard-status" aria-live="polite">Загрузка показаний…</div>
+        <section id="pendingCaptureNotice" class="card backup-reminder hidden" aria-live="polite">
+          <strong id="pendingCaptureTitle">Ожидают обработки</strong>
+          <p id="pendingCaptureDescription">Фотографии сохранены на этом устройстве.</p>
+          <button class="btn btn-secondary btn-block" id="btnOpenPendingCaptures" type="button">Продолжить обработку</button>
+        </section>
         <section id="homeGuide" class="card home-guide hidden" aria-live="polite"></section>
         <section id="backupReminder" class="card backup-reminder hidden" aria-live="polite"></section>
         <div class="meters-grid" id="metersCardsContainer"></div>
@@ -1167,7 +1172,7 @@ canvas {
 // === storage.js ===
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const APP_VERSION = '1.11.0';
   let db = null;
 
@@ -1257,6 +1262,9 @@ const Storage = (() => {
         }
         if (!database.objectStoreNames.contains('queue')) {
           database.createObjectStore('queue', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('pendingPhotos')) {
+          database.createObjectStore('pendingPhotos', { keyPath: 'id' });
         }
         if (!database.objectStoreNames.contains('kv')) {
           database.createObjectStore('kv', { keyPath: 'key' });
@@ -1397,6 +1405,20 @@ const Storage = (() => {
 
   async function removeFromQueue(id) {
     return tx('queue', 'readwrite', (s) => s.delete(id));
+  }
+
+  // Durable capture inbox: persist each original before OCR or network requests.
+  async function savePendingPhoto(photo) {
+    return tx('pendingPhotos', 'readwrite', (s) => s.put(photo));
+  }
+
+  async function getPendingPhotos() {
+    const list = await tx('pendingPhotos', 'readonly', (s) => s.getAll());
+    return (list || []).sort((a, b) => String(a.capturedAt || '').localeCompare(String(b.capturedAt || '')));
+  }
+
+  async function deletePendingPhoto(id) {
+    return tx('pendingPhotos', 'readwrite', (s) => s.delete(id));
   }
 
   async function deleteReadingCascade(reading) {
@@ -1551,6 +1573,9 @@ const Storage = (() => {
     addToQueue,
     getQueue,
     removeFromQueue,
+    savePendingPhoto,
+    getPendingPhotos,
+    deletePendingPhoto,
     exportAll,
     inspectBackup,
     importAll
@@ -2020,6 +2045,7 @@ const App = (() => {
     settings: {},
     readings: [],
     pendingPhotos: [],
+    pendingCaptureCount: 0,
     editingId: null,
     dirtyAdd: false,
     dirtySettings: false
@@ -2146,6 +2172,16 @@ const App = (() => {
     if (!addDate.value) addDate.value = dateStr;
     if (!addMonth.value) addMonth.value = monthStr;
 
+    const savedPendingPhotos = await Storage.getPendingPhotos();
+    state.pendingPhotos = savedPendingPhotos.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
+    state.pendingCaptureCount = savedPendingPhotos.length;
+    if (state.pendingPhotos.length) {
+      const firstPending = state.pendingPhotos[0];
+      if (firstPending.meterType) document.getElementById('addMeterType').value = firstPending.meterType;
+      if (firstPending.date) document.getElementById('addDate').value = firstPending.date;
+      if (firstPending.month) document.getElementById('addMonth').value = firstPending.month;
+      renderPhotoPreviews();
+    }
     updateApartmentSelectors();renderApartmentManager();renderDashboard();
     renderSettings();
     updateVerifyCalc();
@@ -2317,6 +2353,13 @@ const App = (() => {
     });
 
     const dashboardStatus = document.getElementById('dashboardStatus');
+    const pendingNotice = document.getElementById('pendingCaptureNotice');
+    if (pendingNotice) {
+      const pendingCount = Number(state.pendingCaptureCount || 0);
+      pendingNotice.classList.toggle('hidden', pendingCount === 0);
+      document.getElementById('pendingCaptureTitle').textContent = `Ожидают обработки: ${pendingCount}`;
+      document.getElementById('pendingCaptureDescription').textContent = 'Фотографии уже сохранены на телефоне. Их можно обработать позже.';
+    }
     if (dashboardStatus) dashboardStatus.innerHTML = missingCount
       ? `<strong>${missingCount} из ${activeMeterTypes().length} счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
       : `<strong>Все показания внесены</strong> за ${esc(currentMonth)}. Данные сохранены локально.`;
@@ -2407,6 +2450,7 @@ const App = (() => {
           delete p.ocrDataUrl;
           selectedOcrPhotoId=null; ocrBatchCompleted=false;
           p.hash = await Camera.computeHash(rotated);
+          if (p.isPendingCapture) await Storage.savePendingPhoto(p);
           state.dirtyAdd = true;
           updateDirtyBadges();
           renderPhotoPreviews();
@@ -2416,10 +2460,13 @@ const App = (() => {
       };
     });
     list.querySelectorAll('.remove-photo').forEach((btn) => {
-      btn.onclick = () => {
-        state.pendingPhotos.splice(Number(btn.dataset.idx), 1);
-        renderPhotoPreviews();
-        updateVerifyCalc();
+      btn.onclick = async () => {
+        const removed = state.pendingPhotos.splice(Number(btn.dataset.idx), 1)[0];
+        if (removed && removed.isPendingCapture) {
+          await Storage.deletePendingPhoto(removed.id);
+          state.pendingCaptureCount = Math.max(0, state.pendingCaptureCount - 1);
+        }
+        renderPhotoPreviews(); updateVerifyCalc(); renderDashboard();
       };
     });
     document.getElementById('btnRunOcr').disabled = state.pendingPhotos.length === 0;
@@ -2466,15 +2513,23 @@ const App = (() => {
           fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, index);
         }
 
-        state.pendingPhotos.push({
-          id: Camera.uuid(),
-          dataUrl,
-          hash,
-          fileName,
+        const pendingPhoto = {
+          id: Camera.uuid(), dataUrl, hash, fileName,
           apartmentId: state.activeApartmentId,
           apartmentNumber: activeApartment()?.number || '',
+          meterType,
+          date: document.getElementById('addDate').value || localDateStr(),
+          month,
+          capturedAt: new Date().toISOString(),
+          ocrStatus: 'pending',
+          syncStatus: 'local',
+          isPendingCapture: true,
           duplicate
-        });
+        };
+        // Save locally before OCR or any network request.
+        await Storage.savePendingPhoto(pendingPhoto);
+        state.pendingPhotos.push(pendingPhoto);
+        state.pendingCaptureCount += 1;
       } catch (err) {
         failed += 1;
       }
@@ -2620,7 +2675,7 @@ const App = (() => {
   function clearAddForm(keepDate = true) {
     state.editingId = null;
     state.dirtyAdd = false;
-    state.pendingPhotos = [];
+    state.pendingPhotos = state.pendingPhotos.filter(p => p && p.isPendingCapture);
     selectedOcrPhotoId = null;
     ocrBatchCompleted = false;
     document.getElementById('verifyValue').value = '';
@@ -2746,7 +2801,12 @@ const App = (() => {
       const photoIds = [];
       for (const p of photosForReading) {
         p.apartmentId=state.activeApartmentId;p.apartmentNumber=activeApartment()?.number||'';
-        await Storage.savePhoto(p);
+        const photoToSave = { ...p }; delete photoToSave.isPendingCapture;
+        await Storage.savePhoto(photoToSave);
+        if (p.isPendingCapture) {
+          await Storage.deletePendingPhoto(p.id);
+          state.pendingCaptureCount = Math.max(0, state.pendingCaptureCount - 1);
+        }
         photoIds.push(p.id);
       }
 
@@ -3391,6 +3451,19 @@ const App = (() => {
     document.getElementById('btnChooseBackupFolder').onclick=chooseBackupFolder;
     document.getElementById('btnSaveBackupFolder').onclick=saveBackupToFolder;
     document.getElementById('btnQuickAdd').onclick = () => switchView('add');
+    document.getElementById('btnOpenPendingCaptures').onclick = async () => {
+      const allPending = await Storage.getPendingPhotos();
+      state.pendingPhotos = allPending.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
+      state.pendingCaptureCount = allPending.length;
+      if (state.pendingPhotos.length) {
+        const first = state.pendingPhotos[0];
+        document.getElementById('addMeterType').value = first.meterType || 'electricity';
+        document.getElementById('addDate').value = first.date || localDateStr();
+        document.getElementById('addMonth').value = first.month || (first.date || localDateStr()).slice(0,7);
+      }
+      renderPhotoPreviews(); switchView('add', true);
+      showToast('Фотографии восстановлены из локальной очереди');
+    };
     document.getElementById('btnSmartCapture').onclick = () => { smartCapturePending=false; clearAddForm(true); switchView('add'); openLiveCamera(); };
     document.getElementById('btnOpenLiveCamera').onclick = openLiveCamera;
     document.getElementById('btnCloseLiveCamera').onclick = closeLiveCamera;
@@ -3492,7 +3565,7 @@ const App = (() => {
         c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);
         p.ocrDataUrl=c.toDataURL('image/jpeg',.92);selectedOcrPhotoId=null;ocrBatchCompleted=false;
         cropMode=false;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalSelectCrop').classList.remove('btn-success');document.getElementById('btnModalSelectCrop').textContent='▣ Цифры';document.getElementById('modalImgWrap').style.cursor='';
-        if(modalIsPending){state.dirtyAdd=true;updateDirtyBadges();renderPhotoPreviews();}
+        if(modalIsPending){if(p.isPendingCapture)await Storage.savePendingPhoto(p);state.dirtyAdd=true;updateDirtyBadges();renderPhotoPreviews();}
         else { await Storage.savePhoto(p); }
         closePhotoModal();
         showToast('Фрагмент сохранён для OCR. Оригинал фото не изменён.');
@@ -3507,7 +3580,7 @@ const App = (() => {
         delete p.ocrDataUrl;
         p.hash = await Camera.computeHash(rotated);
         modalRot = 0;
-        if (modalIsPending) { state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); }
+        if (modalIsPending) { if (p.isPendingCapture) await Storage.savePendingPhoto(p); state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); }
         else { await Storage.savePhoto(p); showToast('Поворот фото сохранён'); }
         renderPhotoModal();
       } catch (err) { showToast('Не удалось повернуть фото', 'error'); }
@@ -3545,7 +3618,7 @@ const App = (() => {
         p.hash = await Camera.computeHash(p.dataUrl);
         p.duplicate = false;
         resetModalZoom();
-        if (modalIsPending) { state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); showToast('Кадр сохранён'); }
+        if (modalIsPending) { if (p.isPendingCapture) await Storage.savePendingPhoto(p); state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); showToast('Кадр сохранён'); }
         else { await Storage.savePhoto(p); showToast('Кадр сохранён в базе'); }
         renderPhotoModal();
       } catch (err) { showToast('Не удалось сохранить кадр', 'error'); }
