@@ -28,7 +28,7 @@
       document.head.appendChild(appleIcon);
     }
   </script>
-  <title>Meter Control v1.10.0</title>
+  <title>Meter Control v1.10.1</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -786,7 +786,7 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.9.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v<span id="app-version">—</span></small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
@@ -1154,7 +1154,7 @@ canvas {
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 1;
-  const APP_VERSION = '1.10.0';
+  const APP_VERSION = '1.10.1';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
@@ -1542,6 +1542,9 @@ const Storage = (() => {
     importAll
   };
 })();
+
+// Keep the visible header version tied to the application version constant.
+document.getElementById('app-version').textContent = Storage.APP_VERSION;
 
 // === calculations.js ===
 const Calculations = (() => {

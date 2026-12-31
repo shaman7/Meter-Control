@@ -80,6 +80,12 @@ jobs:
           if not title_match or title_match.group(1).strip() != version:
               raise SystemExit("ERROR: HTML title version does not match version.json")
 
+          badge_match = re.search(r'<span id="app-version">([^<]*)</span>', html)
+          if not badge_match:
+              raise SystemExit("ERROR: visible application version badge is missing")
+          if "document.getElementById('app-version').textContent = Storage.APP_VERSION;" not in html:
+              raise SystemExit("ERROR: visible application version is not bound to Storage.APP_VERSION")
+
           replacements = {
               "../../manifest.webmanifest": "./manifest.webmanifest",
               "../../icons/meter-control.svg": "./icons/meter-control.svg",
