@@ -40,6 +40,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run calculation unit tests
+        run: node --test tests/calculations.test.js
+
       - name: Package application for GitHub Pages
         shell: bash
         run: |
