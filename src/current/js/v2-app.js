@@ -100,7 +100,7 @@
     const tariff=tariffAt(type,date), consumption=replacement?value:value-prev, now=new Date().toISOString();
     const old=state.editId?state.readings.find(r=>r.id===state.editId):null;
     const reading={...(old||{}),id:old?old.id:uid('reading'),apartmentId:state.apartmentId,apartmentNumber:apt().number,meterType:type,date,month:date.slice(0,7),currentValue:value,previousValue:prev,consumption,tariff,cost:tariff>0?consumption*tariff:null,isMeterReplaced:replacement,oldFinalValue:replacement?oldFinal:null,createdAt:old?old.createdAt:now,updatedAt:now,source:'manual',syncStatus:'local'};
-    const photos=state.selectedPendingId?state.pending.filter(p=>p.id===state.selectedPendingId):[];
+    const photos=state.selectedPendingId?state.pending.filter(p=>p.id===state.selectedPendingId&&p.meterType===type):[];
     const photoIds=[];
     for(const p of photos){const id=uid('photo');await Storage.savePhoto({id,dataUrl:p.dataUrl,ocrDataUrl:p.ocrDataUrl||null,fileName:p.fileName||'meter-photo',createdAt:p.capturedAt||now,meterType:type,date});photoIds.push(id);await Storage.deletePendingPhoto(p.id);}
     if(photoIds.length)reading.photoIds=photoIds;
@@ -214,7 +214,7 @@
   async function backup() {const data=await Storage.exportAll();const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='meter-control-full-backup-'+dateNow()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);notify('Резервная копия подготовлена');}
   async function restoreBackup(e) {const file=e.target.files&&e.target.files[0];if(!file)return;const replace=e.target.id==='mc2-restore-replace';try{const data=JSON.parse(await file.text());const preview=await Storage.inspectBackup(data);const mode=replace?'ПОЛНОСТЬЮ заменить текущие данные':'объединить данные с локальными';const warning=replace?' Текущая база будет заменена. Перед этим внутри IndexedDB создаётся контрольная копия с возможностью автоматического отката.':' Локальные записи, которых нет в файле, сохранятся.';if(!confirm('В резервной копии: '+preview.newCount+' новых записей, '+preview.updateCount+' совпадающих записей, '+preview.photosCount+' фото. Выбрано: '+mode+'.'+warning+' Скачать дополнительную копию текущих данных?'))return;await backup();if(replace)await Storage.replaceAll(data);else await Storage.importAll(data);await reload();notify(replace?'Данные полностью восстановлены':'Данные объединены с резервной копией');navigate('home');}catch(err){notify('Не удалось восстановить: '+(err.message||err),true);}finally{e.target.value='';}}
   async function deleteReading(id) {const r=state.readings.find(x=>x.id===id);if(!r||!confirm('Удалить показание?'))return;await Storage.deleteReadingCascade(r);state.readings=state.readings.filter(x=>x.id!==id);await recalculateChain(r.meterType);await reload();notify('Запись удалена');navigate('history');}
-  async function editReading(id) {state.editId=id;const r=state.readings.find(x=>x.id===id);state.selectedType=r?r.meterType:'electricity';navigate('add');}
+  async function editReading(id) {state.editId=id;state.selectedPendingId=null;const r=state.readings.find(x=>x.id===id);state.selectedType=r?r.meterType:'electricity';navigate('add');}
   async function handleFiles(files) {
     const added=[];
     for(const file of Array.from(files||[])){if(!file.type.startsWith('image/'))continue;const dataUrl=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(file);});const p={id:uid('pending'),apartmentId:state.apartmentId,meterType:state.selectedType,date:dateNow(),month:monthNow(),capturedAt:new Date().toISOString(),fileName:file.name||'meter-photo',dataUrl,ocrDataUrl:null,ocrStatus:'pending',ocrResult:null,ocrError:'',retryCount:0};p.hash=await Camera.computeHash(dataUrl);await Storage.savePendingPhoto(p);added.push(p.id);}
@@ -225,10 +225,10 @@
     const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-crop-pending],[data-use-photo],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
     if(!b)return;
     if(b.dataset.view){navigate(b.dataset.view);return;}
-    if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;navigate('add');return;}
+    if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;state.selectedPendingId=null;navigate('add');return;}
     if(b.dataset.detail){state.editId=b.dataset.detail;navigate('detail');return;}
     if(b.dataset.cropPending){openPendingCrop(b.dataset.cropPending);return;}
-    if(b.dataset.switchApartment){state.apartmentId=b.dataset.switchApartment;await Storage.setActiveApartmentId(state.apartmentId);await reload();renderSettings();return;}
+    if(b.dataset.switchApartment){state.selectedPendingId=null;state.apartmentId=b.dataset.switchApartment;await Storage.setActiveApartmentId(state.apartmentId);await reload();renderSettings();return;}
     if(b.dataset.archiveApartment){await archiveApartment(b.dataset.archiveApartment);return;}
     if(b.dataset.restoreApartment){await restoreApartment(b.dataset.restoreApartment);return;}
     if(b.dataset.usePhoto){usePhoto(b.dataset.usePhoto,null);return;}
@@ -239,7 +239,7 @@
     if(b.dataset.deleteReading){await deleteReading(b.dataset.deleteReading);return;}
     if(b.dataset.photos){await renderPhotos(b.dataset.photos);return;}
     const action=b.dataset.action;
-    if(action==='home'||action==='history'){state.editId=null;navigate(action==='home'?'home':'history');}
+    if(action==='home'||action==='history'){state.editId=null;state.selectedPendingId=null;navigate(action==='home'?'home':'history');}
     else if(action==='queue')navigate('queue');
     else if(action==='camera')$('mc2-camera').click();
     else if(action==='gallery')$('mc2-gallery').click();
