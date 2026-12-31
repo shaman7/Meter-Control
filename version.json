@@ -1,0 +1,12 @@
+{
+  "app": "Meter Control",
+  "version": "1.8.0",
+  "channel": "stable",
+  "releaseDate": "2026-12-31",
+  "sourceFile": "src/current/Meter-Control.html",
+  "deployment": {
+    "provider": "GitHub Pages",
+    "workflow": ".github/workflows/deploy.yml",
+    "url": "https://shaman7.github.io/Meter-Control/"
+  }
+}
