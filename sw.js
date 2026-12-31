@@ -2,8 +2,16 @@
 const CACHE_NAME = 'meter-control-pwa-v1.11.0';
 const APP_SHELL = [
   './index.html',
+  './css/app.css',
+  './js/storage.js',
+  './js/calculations.js',
+  './js/camera.js',
+  './js/recognition.js',
+  './js/sync.js',
+  './js/statistics.js',
+  './js/app.js',
+  './js/pwa.js',
   './manifest.webmanifest',
-  './src/current/Meter-Control.html',
   './icons/meter-control.svg'
 ];
 
@@ -45,8 +53,7 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(request);
         if (cached) return cached;
         const scope = self.registration.scope;
-        return (await caches.match(new URL('./index.html', scope)))
-          || (await caches.match(new URL('./src/current/Meter-Control.html', scope)));
+        return (await caches.match(new URL('./index.html', scope)));
       }
     })());
     return;
