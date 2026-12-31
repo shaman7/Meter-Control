@@ -24,11 +24,13 @@
   function tariffAt(type,date) { return Calculations.getTariffForDate(type,date,state.meters,state.tariffs); }
   function exactMonth(type,month) {
     const start=month+'-01'; const parts=month.split('-').map(Number); const endDate=new Date(parts[0],parts[1],1); const end=endDate.getFullYear()+'-'+String(endDate.getMonth()+1).padStart(2,'0')+'-01';
-    const rows=ordered(type); const a=rows.find(r=>r.date===start); const b=rows.find(r=>r.date===end);
-    if(!a||!b||b.date<=a.date||b.isMeterReplaced) return null;
+    const rows=ordered(type); const a=rows.filter(r=>r.date===start).slice(-1)[0]; const b=rows.filter(r=>r.date===end).slice(-1)[0];
+    if(!a||!b||b.date<=a.date) return null;
+    if(rows.some(r=>r.date>start&&r.date<=end&&r.isMeterReplaced)) return null;
     const consumption=n(b.currentValue)-n(a.currentValue); if(consumption<0)return null;
+    const tariffChanged=(state.tariffs||[]).some(t=>t.meterType===type&&t.startDate>start&&t.startDate<=end);
     const t1=tariffAt(type,start),t2=tariffAt(type,end);
-    if(!Number.isFinite(t1)||t1<=0||t1!==t2)return {consumption,cost:null,reason:'Тариф менялся или не задан'};
+    if(tariffChanged||!Number.isFinite(t1)||t1<=0||t1!==t2)return {consumption,cost:null,reason:'Тариф менялся или не задан'};
     return {consumption,cost:consumption*t1,reason:''};
   }
   async function reload() {
@@ -64,7 +66,8 @@
   function renderHome() {
     const month=state.month, results=activeTypes().map(t=>({type:t,calc:exactMonth(t,month)}));
     const total=results.reduce((s,x)=>s+(x.calc&&x.calc.cost!==null?x.calc.cost:0),0);
-    $('mc2-main').innerHTML='<section class="mc2-month"><div class="mc2-kicker">ФАКТИЧЕСКИЕ ДАННЫЕ · '+esc(month)+'</div><div class="mc2-total">'+money(total)+'</div><div class="mc2-sub">Общая стоимость за месяц</div><div class="mc2-resource">'+results.map(x=>'<span>'+ICONS[x.type]+' '+TITLES[x.type]+': '+(x.calc?fmt(x.calc.consumption)+' '+meter(x.type).unit:'Недостаточно данных')+'</span>').join('')+'</div></section>'+(state.pending.length?'<button class="mc2-queue-banner" data-action="queue">📷 '+state.pending.length+' фото ожидают обработки <b>Открыть →</b></button>':'')+'<div class="mc2-section-head"><h2>Мои счётчики</h2><span>'+esc(aName())+'</span></div><div class="mc2-cards">'+activeTypes().map(t=>homeCard(t)).join('')+'</div>';
+    const allCostsKnown=results.length>0&&results.every(x=>x.calc&&x.calc.cost!==null);
+    $('mc2-main').innerHTML='<section class="mc2-month"><div class="mc2-kicker">ФАКТИЧЕСКИЕ ДАННЫЕ · '+esc(month)+'</div><div class="mc2-total">'+(allCostsKnown?money(total):'Недостаточно данных')+'</div><div class="mc2-sub">'+(allCostsKnown?'Общая стоимость за месяц':'Стоимость не рассчитана полностью: нужны точные граничные показания и действующий тариф')+'</div><div class="mc2-resource">'+results.map(x=>'<span>'+ICONS[x.type]+' '+TITLES[x.type]+': '+(x.calc?fmt(x.calc.consumption)+' '+meter(x.type).unit:'Недостаточно данных')+'</span>').join('')+'</div></section>'+(state.pending.length?'<button class="mc2-queue-banner" data-action="queue">📷 '+state.pending.length+' фото ожидают обработки <b>Открыть →</b></button>':'')+'<div class="mc2-section-head"><h2>Мои счётчики</h2><span>'+esc(aName())+'</span></div><div class="mc2-cards">'+activeTypes().map(t=>homeCard(t)).join('')+'</div>';
   }
   function aName(){const a=apt();return a?(a.name||'Квартира '+a.number):'';}
   function homeCard(type) {
