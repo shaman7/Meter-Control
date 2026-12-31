@@ -8,13 +8,13 @@
 
 - `src/current/index.html` — HTML-разметка приложения.
 - `src/current/css/app.css` — стили интерфейса.
-- `src/current/js/` — отдельные JS-модули: Storage, Calculations, Camera, Recognition, Sync, Statistics, App и PWA.
+- `src/current/js/` — отдельные JS-модули: Storage, Calculations, Camera, Recognition, Sync, Statistics, PWA и новый интерфейс `v2-app.js`; `app.js` сохранён как legacy reference и в v2 PWA не загружается.
 - `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш всех файлов приложения.
 - `releases/` — архив проверенных версий приложения.
 - `backend/GoogleAppsScript.gs` — backend для Google Sheets, Drive и OCR.
-- `docs/` — архитектура, ТЗ и описание реализации; [архитектура исходников](docs/ARCHITECTURE.md), [ТЗ v2.0](docs/V2.0-SPEC.md), [профили счётчиков v1.7.0](docs/METER-PROFILES.md).
+- `docs/` — архитектура, ТЗ и описание реализации; [архитектура исходников](docs/ARCHITECTURE.md), [ТЗ v2.0](docs/V2.0-SPEC.md), [статус v2.0](docs/V2.0-STATUS.md), [архитектура общего доступа](docs/SHARING-ARCHITECTURE.md), [профили счётчиков v1.7.0](docs/METER-PROFILES.md).
 
-Production PWA собирается GitHub Actions в `dist/` из структурированных исходников. Для использования на телефоне достаточно постоянной ссылки GitHub Pages — пересылать единый HTML-файл через Telegram больше не нужно.
+Текущая v2.0.0 в этой ветке — development preview, не production-релиз. Production `main` остаётся на v1.11.0 до завершения проверки и слияния PR. PWA собирается GitHub Actions в `dist/` из структурированных исходников. Для использования на телефоне достаточно постоянной ссылки GitHub Pages — пересылать единый HTML-файл через Telegram больше не нужно.
 
 ## Архив версий
 
