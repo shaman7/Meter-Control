@@ -69,7 +69,7 @@ jobs:
               raise SystemExit("ERROR: structured CSS/JS source directories are missing")
           if not (css_source / "app.css").is_file():
               raise SystemExit("ERROR: css/app.css is missing")
-          for required_js in ["storage.js", "calculations.js", "camera.js", "recognition.js", "sync.js", "statistics.js", "app.js", "pwa.js"]:
+          for required_js in ["storage.js", "calculations.js", "camera.js", "recognition.js", "sync.js", "statistics.js", "app.js", "pwa.js", "v2-app.js"]:
               if not (js_source / required_js).is_file():
                   raise SystemExit("ERROR: js/" + required_js + " is missing")
 
@@ -162,6 +162,7 @@ jobs:
               "js/statistics.js",
               "js/app.js",
               "js/pwa.js",
+              "js/v2-app.js",
           ]
           missing = [item for item in required if not (dist / item).is_file()]
           if missing:
