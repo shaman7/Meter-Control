@@ -198,7 +198,7 @@
   }
   async function saveMeterSettings() {
     const selected=[];
-    for(const t of TYPES){const active=$('mc2-main').querySelector('[data-meter-active="'+t+'"]').checked;const init=$('mc2-main').querySelector('[data-initial="'+t+'"]'),tar=$('mc2-main').querySelector('[data-tariff="'+t+'"]');const iv=Number(init.value),tv=Number(tar.value);if(!Number.isFinite(iv)||iv<0||!Number.isFinite(tv)||tv<0){notify('Проверь значения тарифов и показаний',true);return;}state.meters[t]={...meter(t),initialReading:iv,tariff:tv};if(active)selected.push(t);}
+    for(const t of TYPES){const active=$('mc2-main').querySelector('[data-meter-active="'+t+'"]').checked;const name=$('mc2-main').querySelector('[data-meter-name="'+t+'"]').value.trim()||TITLES[t];const init=$('mc2-main').querySelector('[data-initial="'+t+'"]'),tar=$('mc2-main').querySelector('[data-tariff="'+t+'"]');const iv=Number(init.value),tv=Number(tar.value);if(!Number.isFinite(iv)||iv<0||!Number.isFinite(tv)||tv<0){notify('Проверь значения тарифов и показаний',true);return;}state.meters[t]={...meter(t),name,initialReading:iv,tariff:tv};if(active)selected.push(t);}
     if(!selected.length){notify('Оставь хотя бы один счётчик',true);return;}
     apt().meterTypes=selected;
     await persistApartment();for(const t of TYPES)await recalculateChain(t);notify('Настройки сохранены');await reload();renderSettings();
