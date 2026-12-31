@@ -66,11 +66,11 @@ jobs:
 
           metadata = json.loads(version_file.read_text(encoding="utf-8"))
           version = str(metadata.get("version", "")).strip()
-          if not re.fullmatch(r"\\d+\\.\\d+\\.\\d+", version):
+          if not re.fullmatch(r"\d+\\.\d+\\.\d+", version):
               raise SystemExit("ERROR: version.json must contain a semantic version (x.y.z)")
 
           html = source.read_text(encoding="utf-8")
-          match = re.search(r"const\\s+APP_VERSION\\s*=\\s*['\"]([^'\"]+)['\"]", html)
+          match = re.search(r"const\s+APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", html)
           if not match:
               raise SystemExit("ERROR: APP_VERSION constant not found in application HTML")
           if match.group(1) != version:
@@ -121,7 +121,7 @@ jobs:
               "builtAt": datetime.now(timezone.utc).isoformat(),
           }
           (dist / "version.json").write_text(
-              json.dumps(metadata, ensure_ascii=False, indent=2) + "\\n",
+              json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
           (dist / ".nojekyll").write_text("", encoding="utf-8")
