@@ -287,9 +287,19 @@ const Storage = (() => {
     const existing = await getKV('migrationV2', null);
     if (existing && existing.completed) return existing;
     const backup = await exportAll();
-    const apartmentIds = new Set((backup.apartments || []).map(a => a.id));
+    const apartmentIds = new Set();
+    for (const a of backup.apartments || []) {
+      if (!a || !a.id) throw new Error('Миграция остановлена: квартира без ID');
+      if (apartmentIds.has(a.id)) throw new Error('Миграция остановлена: повторяется ID квартиры ' + a.id);
+      apartmentIds.add(a.id);
+    }
     const readingIds = new Set();
-    const photoIds = new Set((backup.photos || []).map(p => p.id));
+    const photoIds = new Set();
+    for (const p of backup.photos || []) {
+      if (!p || !p.id || typeof p.dataUrl !== 'string') throw new Error('Миграция остановлена: повреждена запись фотографии');
+      if (photoIds.has(p.id)) throw new Error('Миграция остановлена: повторяется ID фото ' + p.id);
+      photoIds.add(p.id);
+    }
     const warnings = [];
     for (const r of backup.readings || []) {
       if (!r || !r.id) throw new Error('Миграция остановлена: найдено показание без ID');
