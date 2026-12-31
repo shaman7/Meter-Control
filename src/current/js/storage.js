@@ -360,6 +360,15 @@ const Storage = (() => {
     };
   }
 
+  async function exportBasic() {
+    const data = await exportAll();
+    data.backupType = 'basic';
+    data.photos = [];
+    data.pendingPhotos = [];
+    data.queue = [];
+    return data;
+  }
+
   async function inspectBackup(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('файл не содержит объект резервной копии');
@@ -530,6 +539,7 @@ const Storage = (() => {
     getSnapshot,
     runV2Migration,
     exportAll,
+    exportBasic,
     inspectBackup,
     importAll,
     replaceAll
