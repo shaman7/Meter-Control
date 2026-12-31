@@ -6,7 +6,7 @@
   const TYPES = ['electricity', 'water', 'gas'];
   const ICONS = { electricity: '⚡', water: '💧', gas: '🔥' };
   const TITLES = { electricity: 'Электричество', water: 'Вода', gas: 'Газ' };
-  const state = { apartments: [], apartmentId: null, meters: {}, tariffs: [], readings: [], pending: [], settings: {}, migration: null, view: 'home', editId: null, selectedType: 'electricity', selectedPendingId: null, month: monthNow(), queueBusy: false };
+  const state = { apartments: [], apartmentId: null, meters: {}, tariffs: [], readings: [], pending: [], settings: {}, migration: null, view: 'home', editId: null, selectedType: 'electricity', selectedPendingId: null, month: monthNow(), queueBusy: false, cropTargetType: 'pending', cropPhotoId: null };
   const $ = (id) => document.getElementById(id);
   function monthNow(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
   function dateNow() { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -119,7 +119,29 @@
     const m=meter(r.meterType), ids=Array.isArray(r.photoIds)?r.photoIds:(r.photoId?[r.photoId]:[]);
     $('mc2-main').innerHTML='<button class="mc2-back" data-action="history">← История</button><h2>'+ICONS[r.meterType]+' '+TITLES[r.meterType]+'</h2><article class="mc2-detail"><div><small>Дата</small><b>'+esc(r.date)+'</b></div><div><small>Показание</small><b>'+fmt(r.currentValue)+' '+esc(m.unit)+'</b></div><div><small>Предыдущее</small><b>'+fmt(r.previousValue)+'</b></div><div><small>Расход между показаниями</small><b>'+fmt(r.consumption)+' '+esc(m.unit)+'</b></div><div><small>Тариф</small><b>'+(n(r.tariff)>0?money(r.tariff):'Не задан')+'</b></div><div><small>Стоимость</small><b>'+(r.cost==null?'Не рассчитана':money(r.cost))+'</b></div></article><div class="mc2-detail-actions"><button class="mc2-primary" data-action="edit-reading" data-id="'+esc(r.id)+'">Редактировать</button><button class="mc2-secondary" data-action="photos" data-id="'+esc(r.id)+'">Фото ('+ids.length+')</button><button class="mc2-danger" data-action="delete-reading" data-id="'+esc(r.id)+'">Удалить</button></div><div id="mc2-photo-view"></div>';
   }
-  async function renderPhotos(id) {const r=state.readings.find(x=>x.id===id),box=$('mc2-photo-view');if(!r||!box)return;const ids=Array.isArray(r.photoIds)?r.photoIds:(r.photoId?[r.photoId]:[]);const photos=[];for(const pid of ids){const p=await Storage.getPhoto(pid);if(p)photos.push(p);}box.innerHTML=photos.map(p=>'<div class="mc2-photo-pair"><img class="mc2-history-photo" src="'+p.dataUrl+'" alt="Оригинал фото счётчика">'+(p.ocrDataUrl?'<div><small class="mc2-muted">Фрагмент для OCR</small><img class="mc2-history-photo" src="'+p.ocrDataUrl+'" alt="Фрагмент OCR"></div>':'')+'</div>').join('')||'<p class="mc2-muted">Фото не прикреплены.</p>';}
+  async function renderPhotos(id) {
+    const r=state.readings.find(x=>x.id===id),box=$('mc2-photo-view');if(!r||!box)return;
+    const ids=Array.isArray(r.photoIds)?r.photoIds:(r.photoId?[r.photoId]:[]),photos=[];
+    for(const pid of ids){const p=await Storage.getPhoto(pid);if(p)photos.push(p);}
+    box.innerHTML=photos.map((p,i)=>'<article class="mc2-photo-pair"><div><small class="mc2-muted">Оригинал · фото '+(i+1)+'</small><img class="mc2-history-photo" src="'+p.dataUrl+'" alt="Оригинал фото счётчика"><div class="mc2-photo-tools"><button class="mc2-secondary" data-photo-rotate="'+esc(p.id)+'">↻ Повернуть на 90°</button><button class="mc2-secondary" data-photo-crop="'+esc(p.id)+'">Изменить фрагмент OCR</button></div></div>'+(p.ocrDataUrl?'<div><small class="mc2-muted">Фрагмент для OCR</small><img class="mc2-history-photo" src="'+p.ocrDataUrl+'" alt="Фрагмент OCR"></div>':'<p class="mc2-muted">Фрагмент OCR не задан. При распознавании используется оригинал.</p>')+'</article>').join('')||'<p class="mc2-muted">Фото не прикреплены.</p>';
+  }
+  async function rotateSavedPhoto(id) {
+    const p=await Storage.getPhoto(id);if(!p||!p.dataUrl)return;
+    try {
+      p.dataUrl=await Camera.rotateImage(p.dataUrl,90);
+      // Старый OCR-фрагмент относится к прежней ориентации, поэтому сбрасываем его.
+      p.ocrDataUrl=null;p.cropRect=null;p.updatedAt=new Date().toISOString();
+      await Storage.savePhoto(p);await renderPhotos(state.editId);notify('Оригинал повёрнут. Для OCR можно выделить новый фрагмент.');
+    } catch(e) { notify('Не удалось повернуть фото: '+(e.message||e),true); }
+  }
+  async function openSavedPhotoCrop(id) {
+    const p=await Storage.getPhoto(id);if(!p||!p.dataUrl){notify('Фото не найдено',true);return;}
+    state.cropTargetType='saved';state.cropPhotoId=id;state.cropPendingId=null;state.cropRect=p.cropRect||null;state.cropStart=null;
+    const modal=$('mc2-crop-modal'),canvas=$('mc2-crop-canvas'),img=new Image();
+    img.onload=()=>{state.cropImage=img;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;drawCropCanvas();modal.hidden=false;};
+    img.onerror=()=>notify('Не удалось открыть фото',true);img.src=p.dataUrl;
+    bindCropCanvas(canvas);
+  }
   function cropPoint(e,canvas) {
     const r=canvas.getBoundingClientRect();
     return {x:Math.max(0,Math.min(canvas.width,(e.clientX-r.left)*canvas.width/r.width)),y:Math.max(0,Math.min(canvas.height,(e.clientY-r.top)*canvas.height/r.height))};
@@ -130,31 +152,44 @@
     ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(state.cropImage,0,0,canvas.width,canvas.height);
     if(state.cropRect){const r=state.cropRect,x=r.x*canvas.width,y=r.y*canvas.height,w=r.w*canvas.width,h=r.h*canvas.height;if(w>0&&h>0){ctx.fillStyle='rgba(0,0,0,.52)';ctx.beginPath();ctx.rect(0,0,canvas.width,canvas.height);ctx.rect(x,y,w,h);ctx.fill('evenodd');ctx.strokeStyle='#38bdf8';ctx.lineWidth=Math.max(3,canvas.width/500);ctx.strokeRect(x,y,w,h);}}
   }
-  function openPendingCrop(id) {
-    const p=state.pending.find(x=>x.id===id);if(!p)return;
-    state.cropPendingId=id;state.cropRect=p.cropRect||null;state.cropStart=null;
-    const modal=$('mc2-crop-modal'),canvas=$('mc2-crop-canvas'),img=new Image();
-    img.onload=()=>{state.cropImage=img;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;drawCropCanvas();modal.hidden=false;};
-    img.onerror=()=>notify('Не удалось открыть фото',true);img.src=p.dataUrl;
+  function bindCropCanvas(canvas) {
     canvas.onpointerdown=e=>{if(!state.cropImage)return;const pt=cropPoint(e,canvas);state.cropStart=pt;state.cropRect={x:pt.x/canvas.width,y:pt.y/canvas.height,w:0,h:0};canvas.setPointerCapture(e.pointerId);drawCropCanvas();};
     canvas.onpointermove=e=>{if(!state.cropStart)return;const pt=cropPoint(e,canvas),a=state.cropStart;const x=Math.min(a.x,pt.x),y=Math.min(a.y,pt.y),w=Math.abs(pt.x-a.x),h=Math.abs(pt.y-a.y);state.cropRect={x:x/canvas.width,y:y/canvas.height,w:w/canvas.width,h:h/canvas.height};drawCropCanvas();};
-    canvas.onpointerup=()=>{state.cropStart=null;};
-    canvas.onpointercancel=()=>{state.cropStart=null;};
+    canvas.onpointerup=()=>{state.cropStart=null;};canvas.onpointercancel=()=>{state.cropStart=null;};
+  }
+  function openPendingCrop(id) {
+    const p=state.pending.find(x=>x.id===id);if(!p)return;
+    state.cropTargetType='pending';state.cropPhotoId=null;state.cropPendingId=id;state.cropRect=p.cropRect||null;state.cropStart=null;
+    const modal=$('mc2-crop-modal'),canvas=$('mc2-crop-canvas'),img=new Image();
+    img.onload=()=>{state.cropImage=img;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;drawCropCanvas();modal.hidden=false;};
+    img.onerror=()=>notify('Не удалось открыть фото',true);img.src=p.dataUrl;bindCropCanvas(canvas);
   }
   async function savePendingCrop() {
-    const p=state.pending.find(x=>x.id===state.cropPendingId),r=state.cropRect,canvas=$('mc2-crop-canvas');
-    if(!p||!r||!canvas||r.w*canvas.width<24||r.h*canvas.height<24){notify('Выдели область побольше',true);return;}
+    const r=state.cropRect,canvas=$('mc2-crop-canvas');
+    if(!r||!canvas||r.w*canvas.width<24||r.h*canvas.height<24){notify('Выдели область побольше',true);return;}
     const x=Math.round(r.x*canvas.width),y=Math.round(r.y*canvas.height),w=Math.round(r.w*canvas.width),h=Math.round(r.h*canvas.height);
     const out=document.createElement('canvas');out.width=w;out.height=h;out.getContext('2d').drawImage(state.cropImage,x,y,w,h,0,0,w,h);
-    p.ocrDataUrl=out.toDataURL('image/jpeg',.92);p.cropRect=r;p.ocrStatus='pending';p.ocrResult=null;p.ocrError='';p.nextRetryAt=null;
-    await Storage.savePendingPhoto(p);$('mc2-crop-modal').hidden=true;await reload();renderQueue();notify('Фрагмент сохранён отдельно от оригинала');
+    const crop=out.toDataURL('image/jpeg',.92);
+    if(state.cropTargetType==='saved') {
+      const photo=await Storage.getPhoto(state.cropPhotoId);if(!photo){notify('Фото не найдено',true);return;}
+      photo.ocrDataUrl=crop;photo.cropRect={...r};photo.updatedAt=new Date().toISOString();await Storage.savePhoto(photo);
+      $('mc2-crop-modal').hidden=true;closeCrop();await renderPhotos(state.editId);notify('Фрагмент OCR обновлён. Оригинал не изменён.');return;
+    }
+    const p=state.pending.find(x=>x.id===state.cropPendingId);if(!p){notify('Фото в очереди не найдено',true);return;}
+    p.ocrDataUrl=crop;p.cropRect={...r};p.ocrStatus='pending';p.ocrResult=null;p.ocrError='';p.nextRetryAt=null;
+    await Storage.savePendingPhoto(p);$('mc2-crop-modal').hidden=true;closeCrop();await reload();renderQueue();notify('Фрагмент сохранён отдельно от оригинала');
   }
   async function resetPendingCrop() {
+    if(state.cropTargetType==='saved') {
+      const photo=await Storage.getPhoto(state.cropPhotoId);if(!photo)return;
+      photo.ocrDataUrl=null;photo.cropRect=null;photo.updatedAt=new Date().toISOString();await Storage.savePhoto(photo);
+      state.cropRect=null;drawCropCanvas();await renderPhotos(state.editId);notify('Фрагмент удалён. OCR снова будет использовать оригинал.');return;
+    }
     const p=state.pending.find(x=>x.id===state.cropPendingId);if(!p)return;
     p.ocrDataUrl=null;p.cropRect=null;p.ocrStatus='pending';p.ocrResult=null;p.ocrError='';p.nextRetryAt=null;
     await Storage.savePendingPhoto(p);state.cropRect=null;drawCropCanvas();notify('OCR снова будет использовать оригинал');
   }
-  function closeCrop() {$('mc2-crop-modal').hidden=true;state.cropImage=null;state.cropRect=null;state.cropStart=null;}
+  function closeCrop() {$('mc2-crop-modal').hidden=true;state.cropImage=null;state.cropRect=null;state.cropStart=null;state.cropPendingId=null;state.cropPhotoId=null;state.cropTargetType='pending';}
   function renderQueue() {
     $('mc2-main').innerHTML='<button class="mc2-back" data-action="home">← Главная</button><h2>Фотографии</h2><p class="mc2-muted">Снимки уже сохранены на этом устройстве. Ошибка распознавания не удаляет фото.</p><div class="mc2-queue-list">'+(state.pending.length?state.pending.map(p=>'<article class="mc2-queue-item"><div class="mc2-queue-images"><img src="'+p.dataUrl+'" alt="Ожидающее фото">'+(p.ocrDataUrl?'<img class="mc2-queue-crop" src="'+p.ocrDataUrl+'" alt="Фрагмент OCR">':'')+'</div><div><b>'+esc(p.fileName||'Фото счётчика')+'</b><small>'+esc(p.date||'Дата не указана')+' · '+esc(p.ocrStatus||'Ожидает')+'</small><label>Тип счётчика<select data-pending-type="'+esc(p.id)+'">'+activeTypes().map(t=>'<option value="'+t+'" '+(p.meterType===t?'selected':'')+'>'+TITLES[t]+'</option>').join('')+'</select></label>'+(p.ocrError?'<small class="mc2-error">'+esc(p.ocrError)+'</small>':'')+(p.ocrResult&&p.ocrResult.value!=null?'<button data-use-ocr="'+esc(p.id)+'" class="mc2-link">Использовать '+esc(p.ocrResult.value)+'</button>':'<button data-retry-ocr="'+esc(p.id)+'" class="mc2-link">Повторить распознавание</button>')+'<button data-use-photo="'+esc(p.id)+'" class="mc2-link">Внести вручную с этим фото</button><button data-remove-pending="'+esc(p.id)+'" class="mc2-link mc2-error">Удалить фото</button></div></article>').join(''):'<div class="mc2-empty">Очередь пуста. Фото, снятые без интернета, появятся здесь.</div>')+'</div>';
     $('mc2-main').querySelectorAll('[data-pending-type]').forEach(el=>el.onchange=async()=>{const p=state.pending.find(x=>x.id===el.dataset.pendingType);if(p){p.meterType=el.value;p.ocrStatus='pending';p.ocrResult=null;await Storage.savePendingPhoto(p);}});
@@ -243,7 +278,7 @@
     if(navigator.onLine&&state.settings.gasUrl&&state.settings.aiConsent){for(const id of added)await retryOcr(id);}
   }
   document.addEventListener('click',async e=>{
-    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-crop-pending],[data-use-photo],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
+    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-crop-pending],[data-photo-rotate],[data-photo-crop],[data-use-photo],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
     if(!b)return;
     if(b.dataset.view){navigate(b.dataset.view);return;}
     if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;state.selectedPendingId=null;navigate('add');return;}
@@ -259,6 +294,8 @@
     if(b.dataset.editReading){await editReading(b.dataset.editReading);return;}
     if(b.dataset.deleteReading){await deleteReading(b.dataset.deleteReading);return;}
     if(b.dataset.photos){await renderPhotos(b.dataset.photos);return;}
+    if(b.dataset.photoRotate){await rotateSavedPhoto(b.dataset.photoRotate);return;}
+    if(b.dataset.photoCrop){await openSavedPhotoCrop(b.dataset.photoCrop);return;}
     const action=b.dataset.action;
     if(action==='home'||action==='history'){state.editId=null;state.selectedPendingId=null;navigate(action==='home'?'home':'history');}
     else if(action==='queue')navigate('queue');
