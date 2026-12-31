@@ -53,7 +53,7 @@
   function root() {
     if($('mc2-root'))return;
     const el=document.createElement('div'); el.id='mc2-root';
-    el.innerHTML='<header class="mc2-header"><div><div class="mc2-brand">Meter Control <span>v2.0</span></div><div class="mc2-sub" id="mc2-apartment-label"></div></div><select id="mc2-apartment" aria-label="Квартира"></select></header><main id="mc2-main"></main><nav class="mc2-nav"><button data-view="home" class="active"><b>⌂</b><span>Главная</span></button><button data-view="history"><b>▤</b><span>История</span></button><button data-view="settings"><b>⚙</b><span>Настройки</span></button></nav><div id="mc2-toast" class="mc2-toast" role="status"></div><input id="mc2-camera" type="file" accept="image/*" capture="environment" multiple hidden><input id="mc2-gallery" type="file" accept="image/*" multiple hidden>';
+    el.innerHTML='<header class="mc2-header"><div><div class="mc2-brand">Meter Control <span>v'+Storage.APP_VERSION+'</span></div><div class="mc2-sub" id="mc2-apartment-label"></div></div><select id="mc2-apartment" aria-label="Квартира"></select></header><main id="mc2-main"></main><nav class="mc2-nav"><button data-view="home" class="active"><b>⌂</b><span>Главная</span></button><button data-view="history"><b>▤</b><span>История</span></button><button data-view="settings"><b>⚙</b><span>Настройки</span></button></nav><div id="mc2-toast" class="mc2-toast" role="status"></div><input id="mc2-camera" type="file" accept="image/*" capture="environment" multiple hidden><input id="mc2-gallery" type="file" accept="image/*" multiple hidden>';
     document.body.appendChild(el);
     const legacy=document.querySelector('.app-shell'); if(legacy)legacy.classList.add('mc2-legacy-hidden');
   }
