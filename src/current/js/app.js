@@ -1,2014 +1,3 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0d1117" />
-  <meta name="description" content="Учёт показаний счётчиков газа, электричества и воды. Работает офлайн." />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <!-- PWA assets are loaded only from a web origin. Direct file:// use stays standalone. -->
-  <script>
-    if (location.protocol === 'http:' || location.protocol === 'https:') {
-      const pwaManifest = document.createElement('link');
-      pwaManifest.rel = 'manifest';
-      pwaManifest.href = '../../manifest.webmanifest';
-      document.head.appendChild(pwaManifest);
-
-      const appIcon = document.createElement('link');
-      appIcon.rel = 'icon';
-      appIcon.type = 'image/svg+xml';
-      appIcon.href = '../../icons/meter-control.svg';
-      document.head.appendChild(appIcon);
-
-      const appleIcon = document.createElement('link');
-      appleIcon.rel = 'apple-touch-icon';
-      appleIcon.href = '../../icons/meter-control.svg';
-      document.head.appendChild(appleIcon);
-    }
-  </script>
-  <title>Meter Control v1.11.0</title>
-  <style>
-:root {
-  --bg: #0d1117;
-  --surface: #161b22;
-  --surface-2: #21262d;
-  --border: #30363d;
-  --text: #f0f6fc;
-  --muted: #8b949e;
-  --primary: #58a6ff;
-  --success: #3fb950;
-  --warning: #d29922;
-  --danger: #f85149;
-  --gas: #f0883e;
-  --electricity: #e3b341;
-  --water: #58a6ff;
-  --radius: 14px;
-  --focus: rgba(88, 166, 255, 0.28);
-}
-
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
-html, body {
-  height: 100%;
-  overflow: hidden;
-}
-
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  -webkit-font-smoothing: antialiased;
-  font-size: 14px;
-}
-
-button, input, select, textarea { font: inherit; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, label:focus-within {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-button:disabled { cursor: not-allowed; opacity: .5; }
-
-.app-shell {
-  max-width: 680px;
-  margin: 0 auto;
-  height: 100vh;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.app-header {
-  flex: 0 0 auto;
-  z-index: 20;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  background: rgba(13, 17, 23, 0.96);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border);
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.fs-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.9rem;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.fs-btn:active { opacity: 0.75; }
-
-.app-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.app-subtitle {
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-
-.sync-badge {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 8px;
-  font-size: 0.7rem;
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
-}
-.dot.online { background: var(--success); }
-.dot.syncing { background: var(--warning); }
-.dot.offline { background: var(--muted); }
-.dot.error { background: var(--danger); }
-
-.app-main {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 10px 10px 14px;
-}
-
-.view { display: none; }
-.view.active { display: block; }
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px;
-  margin-bottom: 9px;
-}
-
-.total-card {
-  background: linear-gradient(135deg, #161b22 0%, #1c2838 100%);
-  border-color: #2c4a6e;
-  padding: 7px 10px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1px 8px;
-}
-
-.total-label {
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-
-.total-amount {
-  font-size: 1.45rem;
-  font-weight: 800;
-  color: var(--text);
-  line-height: 1.1;
-}
-
-.total-meta {
-  width: 100%;
-  font-size: 0.7rem;
-  color: var(--muted);
-}
-
-.meters-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-@media (min-width: 560px) {
-  .meters-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-.meter-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.meter-card.gas { border-left: 3px solid var(--gas); }
-.meter-card.electricity { border-left: 3px solid var(--electricity); }
-.meter-card.water { border-left: 3px solid var(--water); }
-.meter-card.is-complete { border-color: rgba(63, 185, 80, .5); }
-.meter-card.is-pending { border-color: rgba(210, 153, 34, .55); }
-.meter-month-status { font-size: .72rem; font-weight: 600; }
-.meter-month-status.complete { color: var(--success); }
-.meter-month-status.pending { color: var(--warning); }
-.dashboard-status { margin: 0 0 9px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: .82rem; line-height: 1.4; }
-.dashboard-status strong { color: var(--text); }
-.history-search { margin-bottom: 8px; }
-.home-guide { border-color: rgba(88,166,255,.45); background: linear-gradient(135deg, #161b22 0%, #17283a 100%); }
-.home-guide p { color: var(--muted); font-size: .8rem; line-height: 1.45; margin: 5px 0 9px; }
-.home-guide-actions { display:flex; flex-wrap:wrap; gap:7px; }
-.home-guide-actions .btn { flex:1 1 130px; }
-.backup-reminder { border-color: rgba(210,153,34,.5); }
-.apartment-card-actions .btn { flex:1 1 90px; }
-.backup-reminder p { color:var(--muted); font-size:.78rem; line-height:1.4; margin:5px 0 9px; }
-.history-empty { padding: 18px 12px; text-align: center; color: var(--muted); }
-
-.meter-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-weight: 700;
-  font-size: 0.88rem;
-}
-
-.meter-head small {
-  color: var(--muted);
-  font-weight: 500;
-  font-size: 0.74rem;
-}
-
-.meter-value {
-  font-size: 1.2rem;
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.meter-meta {
-  font-size: 0.73rem;
-  color: var(--muted);
-  line-height: 1.3;
-}
-
-.meter-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.section-title {
-  font-size: 0.92rem;
-  margin-bottom: 8px;
-}
-
-.form-group {
-  margin-bottom: 8px;
-}
-
-.form-group label {
-  display: block;
-  font-size: 0.74rem;
-  color: var(--muted);
-  margin-bottom: 3px;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.input {
-  width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 8px;
-  padding: 10px 11px;
-  font-size: 0.95rem;
-}
-
-.input-lg {
-  font-size: 1.15rem;
-  font-weight: 700;
-  padding: 8px 10px;
-}
-
-.btn {
-  border: none;
-  border-radius: 9px;
-  padding: 8px 11px;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: opacity 0.15s;
-}
-
-.btn:active { opacity: 0.82; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-block { width: 100%; }
-.btn-sm { padding: 5px 8px; font-size: 0.74rem; border-radius: 7px; flex: 1; }
-
-.btn-primary { background: var(--primary); color: #0d1117; }
-.btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-.btn-accent { background: #1f6feb; color: #fff; }
-.btn-success { background: var(--success); color: #0d1117; }
-.btn-danger { background: rgba(248, 81, 73, 0.15); color: var(--danger); border: 1px solid var(--danger); }
-
-.photo-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.photo-preview-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.photo-thumb {
-  position: relative;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.photo-thumb img {
-  width: 100%;
-  height: 64px;
-  object-fit: cover;
-  display: block;
-  cursor: zoom-in;
-}
-
-.photo-thumb .remove-photo,
-.photo-thumb .rotate-photo {
-  position: absolute;
-  top: 3px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(0, 0, 0, 0.75);
-  color: #fff;
-  cursor: pointer;
-  font-size: 0.78rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-.photo-thumb .remove-photo { right: 3px; }
-.photo-thumb .rotate-photo { left: 3px; }
-
-.modal-img-wrap { isolation:isolate; }
-.modal-img-wrap > #modalImage { position:relative; z-index:1; }
-.crop-selection { position:absolute; box-sizing:border-box; border:2px solid #3fb950; outline:1px solid rgba(255,255,255,.9); background:rgba(63,185,80,.13); box-shadow:0 0 0 9999px rgba(0,0,0,.52); pointer-events:auto; z-index:4; touch-action:none; cursor:move; }
-.crop-selection.hidden { display:none !important; }
-.crop-handle { position:absolute; width:20px; height:20px; border:2px solid #f0f6fc; border-radius:50%; background:#3fb950; box-shadow:0 1px 5px rgba(0,0,0,.8); z-index:5; touch-action:none; }
-.crop-handle.nw { left:-9px; top:-9px; cursor:nwse-resize; }
-.crop-handle.n { left:calc(50% - 9px); top:-9px; cursor:ns-resize; }
-.crop-handle.ne { right:-9px; top:-9px; cursor:nesw-resize; }
-.crop-handle.e { right:-9px; top:calc(50% - 9px); cursor:ew-resize; }
-.crop-handle.se { right:-9px; bottom:-9px; cursor:nwse-resize; }
-.crop-handle.s { left:calc(50% - 9px); bottom:-9px; cursor:ns-resize; }
-.crop-handle.sw { left:-9px; bottom:-9px; cursor:nesw-resize; }
-.crop-handle.w { left:-9px; top:calc(50% - 9px); cursor:ew-resize; }
-@media (max-width: 600px) { .crop-handle { width:28px; height:28px; } .crop-handle.nw {left:-14px;top:-14px}.crop-handle.n {top:-14px}.crop-handle.ne {right:-14px;top:-14px}.crop-handle.e {right:-14px}.crop-handle.se {right:-14px;bottom:-14px}.crop-handle.s {bottom:-14px}.crop-handle.sw {left:-14px;bottom:-14px}.crop-handle.w {left:-14px} }
-
-.ocr-crop-preview-wrap {
-  position: relative;
-  padding: 4px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-}
-.photo-thumb .ocr-crop-preview {
-  display: block;
-  width: 100%;
-  height: 56px;
-  object-fit: contain;
-  background: #080d14;
-  border-radius: 4px;
-}
-.ocr-crop-preview-wrap span {
-  display: block;
-  margin-top: 3px;
-  color: var(--success);
-  font-size: 0.62rem;
-  line-height: 1.2;
-  text-align: center;
-}
-.tariff-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-}
-.tariff-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 0.78rem;
-}
-
-.photo-thumb small {
-  display: block;
-  padding: 2px 4px;
-  font-size: 0.64rem;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.calc-summary {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  display: grid;
-  gap: 4px;
-  font-size: 0.8rem;
-}
-
-.calc-summary > div {
-  display: flex;
-  justify-content: space-between;
-}
-
-.text-accent { color: var(--success); }
-
-.info-box {
-  margin-top: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 0.78rem;
-  background: rgba(88, 166, 255, 0.12);
-  border: 1px solid rgba(88, 166, 255, 0.4);
-}
-
-.warning-box {
-  margin-bottom: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 0.78rem;
-  background: rgba(210, 153, 34, 0.14);
-  border: 1px solid rgba(210, 153, 34, 0.5);
-  color: #f0d078;
-}
-
-.danger-box {
-  margin-bottom: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 0.78rem;
-  background: rgba(248, 81, 73, 0.14);
-  border: 1px solid rgba(248, 81, 73, 0.5);
-  color: #ffa198;
-}
-
-.checkbox-group label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-  font-size: 0.78rem;
-}
-
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.history-item {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 9px 11px;
-}
-
-.history-item.replacement {
-  border-left: 3px solid var(--warning);
-}
-
-.history-top {
-  display: flex;
-  justify-content: space-between;
-  font-weight: 700;
-  font-size: 0.84rem;
-  margin-bottom: 4px;
-}
-
-.history-details {
-  font-size: 0.75rem;
-  color: var(--muted);
-  display: grid;
-  gap: 2px;
-  margin-bottom: 6px;
-}
-
-.history-actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.status-pill {
-  font-size: 0.66rem;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--muted);
-}
-
-.status-pill.warn {
-  background: rgba(210, 153, 34, 0.2);
-  color: #f0d078;
-}
-
-.chart-wrap {
-  margin-top: 8px;
-  width: 100%;
-  overflow-x: auto;
-}
-
-canvas {
-  width: 100%;
-  height: auto;
-  background: var(--bg);
-  border-radius: 10px;
-  border: 1px solid var(--border);
-}
-
-.bottom-nav {
-  flex: 0 0 auto;
-  width: 100%;
-  background: rgba(22, 27, 34, 0.98);
-  backdrop-filter: blur(10px);
-  border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  padding: 6px 3px calc(6px + env(safe-area-inset-bottom, 0px));
-  z-index: 30;
-}
-
-.nav-btn {
-  background: none;
-  border: none;
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  font-size: 0.7rem;
-  padding: 2px 0;
-  cursor: pointer;
-}
-
-.nav-btn span { font-size: 1.05rem; line-height: 1.1; }
-.nav-btn.active { color: var(--primary); font-weight: 600; }
-
-.modal {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.85);
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-}
-
-.modal-content {
-  position: relative;
-  width: 96vw;
-  max-width: 680px;
-  max-height: 92vh;
-  background: var(--surface);
-  border-radius: 12px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.modal-img-wrap {
-  position: relative;
-  width: 100%;
-  height: 62vh;
-  max-height: 520px;
-  overflow: hidden;
-  border-radius: 8px;
-  background: #000;
-  touch-action: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-}
-
-.modal-img-wrap:active {
-  cursor: grabbing;
-}
-
-.modal-img-wrap img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  display: block;
-  transform-origin: center center;
-  user-select: none;
-  -webkit-user-drag: none;
-  will-change: transform;
-}
-
-.modal-zoom-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.modal-zoom-bar .btn-sm {
-  flex: 0 0 auto;
-  min-width: 34px;
-}
-
-.modal-zoom-level {
-  font-size: 0.74rem;
-  color: var(--muted);
-  min-width: 42px;
-  text-align: center;
-}
-.modal-ocr-preview {
-  display:flex; align-items:center; gap:10px; min-height:64px; padding:6px 8px;
-  border:1px solid rgba(63,185,80,.45); border-radius:8px; background:rgba(63,185,80,.08);
-}
-.modal-ocr-preview.hidden { display:none !important; }
-.modal-ocr-preview img { display:block; width:112px; height:52px; object-fit:contain; background:#080d14; border-radius:5px; }
-.modal-ocr-preview span { display:grid; gap:3px; font-size:.76rem; color:var(--success); }
-.modal-ocr-preview small { font-size:.68rem; color:var(--muted); }
-
-.modal-close {
-  position: absolute;
-  top: 6px;
-  right: 10px;
-  background: rgba(0,0,0,0.6);
-  color: #fff;
-  border: none;
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-
-.modal-caption {
-  margin-top: 6px;
-  font-size: 0.78rem;
-  color: var(--muted);
-  text-align: center;
-}
-
-.toast {
-  position: fixed;
-  bottom: 60px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #238636;
-  color: #fff;
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 0.82rem;
-  z-index: 60;
-  box-shadow: 0 6px 20px rgba(0,0,0,0.4);
-  max-width: calc(100vw - 24px);
-  text-align: center;
-}
-
-.toast.error { background: #b62324; }
-
-.modal-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.modal-footer .modal-caption {
-  flex: 1;
-  margin-top: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.modal-footer .btn-sm {
-  flex: 0 0 auto;
-  min-width: 34px;
-}
-
-.hint {
-  font-size: 0.72rem;
-  color: var(--muted);
-  margin-top: 8px;
-  line-height: 1.35;
-}
-
-.dirty-badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 0.65rem;
-  background: rgba(210, 153, 34, 0.25);
-  color: #f0d078;
-}
-
-.hidden { display: none !important; }
-
-.pwa-install-btn {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-  padding: 6px 9px;
-  font-size: .72rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.pwa-install-btn:active { transform: translateY(1px); }
-@media (max-width: 430px) {
-  .pwa-install-btn { padding: 0; width: 28px; height: 28px; font-size: 0; }
-  .pwa-install-btn::after { content: '＋'; font-size: .9rem; }
-}
-  .live-camera-content { width:min(96vw,680px); max-height:92vh; overflow:auto; }
-  .live-camera-head,.live-camera-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
-  #liveCameraVideo { display:block; width:100%; max-height:68vh; min-height:220px; object-fit:contain; background:#000; border-radius:12px; }
-  .live-camera-actions { justify-content:center; margin:12px 0 6px; }
-  .live-camera-actions .btn { min-width:130px; }
-  .photo-actions .btn { width:auto; flex:0 0 auto; }
-  #btnRunOcr,#btnConfirmSave,#btnClearForm { width:auto; min-width:0; }
-  .ocr-photo-results { display:grid; gap:7px; margin-top:10px; }
-  .ocr-photo-result { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; }
-  .ocr-photo-result.selected { border-color:var(--success); background:rgba(63,185,80,.12); }
-  .advanced-config { margin:10px 0; border:1px solid var(--border); border-radius:10px; padding:10px; }
-  .advanced-config summary { cursor:pointer; color:var(--muted); font-weight:600; }
-  </style>
-</head>
-<body>
-  <div class="app-shell">
-    <!-- Header -->
-    <header class="app-header">
-      <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v<span id="app-version">—</span></small></h1>
-        <p class="app-subtitle" id="currentMonthLabel">—</p>
-      </div>
-      <div class="header-right">
-        <select id="activeApartmentSelect" class="input" style="max-width:125px;padding:5px 6px;font-size:.72rem;"><option>Квартира</option></select>
-        <button class="pwa-install-btn" id="btnInstallApp" type="button" title="Установить Meter Control">＋ Установить</button>
-        <div class="sync-badge" id="syncStatusBadge" title="Статус синхронизации">
-          <span class="dot offline" id="syncDot"></span>
-          <span id="syncText">Локально</span>
-        </div>
-        <button class="fs-btn" id="btnFullscreen" title="На весь экран / Свернуть" aria-label="На весь экран">⛶</button>
-      </div>
-    </header>
-
-    <!-- Main Content Views -->
-    <main class="app-main">
-      <!-- DASHBOARD -->
-      <section id="view-dashboard" class="view active">
-        <div class="card total-card">
-          <div class="total-label">Расходы за месяц</div>
-          <div class="total-amount" id="totalMonthCost">0.00 ₴</div>
-          <div class="total-meta" id="totalMonthMeta">Обновлено: —</div>
-        </div>
-
-        <div id="dashboardStatus" class="dashboard-status" aria-live="polite">Загрузка показаний…</div>
-        <section id="homeGuide" class="card home-guide hidden" aria-live="polite"></section>
-        <section id="backupReminder" class="card backup-reminder hidden" aria-live="polite"></section>
-        <div class="meters-grid" id="metersCardsContainer"></div>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-primary" id="btnQuickAdd" style="flex:1 1 180px;">
-            + Добавить показания
-          </button>
-          <button class="btn btn-accent" id="btnSmartCapture" style="flex:1 1 180px;">📷 Сфотографировать счётчик</button>
-          <button class="btn btn-secondary" id="btnCopyReadings" style="flex:1 1 160px;">
-            📋 Скопировать показания
-          </button>
-        </div>
-      </section>
-
-      <section id="view-apartments" class="view"><div class="card"><h2 class="section-title">Мои квартиры</h2><p class="hint">У каждой квартиры отдельные счётчики, тарифы, показания и история.</p><div id="apartmentCards"></div><button class="btn btn-primary btn-block" id="btnStartApartmentWizard">＋ Создать квартиру</button></div><div class="card hidden" id="apartmentWizardCard"><div id="apartmentWizard"></div></div></section>
-      <!-- ADD / PHOTO / OCR -->
-      <section id="view-add" class="view">
-        <div class="card">
-          <h2 class="section-title">Новое показание <span id="dirtyAddBadge" class="dirty-badge hidden">не сохранено</span></h2>
-
-          <div class="form-group">
-            <label for="addMeterType">Тип счётчика</label>
-            <select id="addMeterType" class="input">
-              <option value="gas">Газ (м³)</option>
-              <option value="electricity">Электричество (кВт·ч)</option>
-              <option value="water">Вода (м³)</option>
-            </select>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="addDate">Дата</label>
-              <input type="date" id="addDate" class="input" />
-            </div>
-            <div class="form-group">
-              <label for="addMonth">Месяц</label>
-              <input type="month" id="addMonth" class="input" />
-            </div>
-          </div>
-
-          <div class="photo-actions">
-            <button class="btn btn-secondary" type="button" id="btnOpenLiveCamera">📷 Камера</button>
-            <input type="file" id="inputCamera" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
-            <label class="btn btn-secondary">
-              🖼️ Галерея
-              <input type="file" id="inputGallery" accept="image/jpeg,image/png,image/webp" multiple hidden />
-            </label>
-          </div>
-
-          <div id="photoPreviewList" class="photo-preview-list"></div>
-
-          <button class="btn btn-accent btn-block" id="btnRunOcr" disabled>
-            🤖 Распознать показания (AI/OCR)
-          </button>
-          <div id="ocrStatusBox" class="info-box hidden"></div>
-        </div>
-
-        <!-- Экран проверки и подтверждения -->
-        <div class="card" id="verifyCard">
-          <h3 class="section-title">Проверка и подтверждение</h3>
-          <div id="warningsContainer"></div>
-          <div id="duplicateBox" class="danger-box hidden"></div>
-
-          <div class="form-group">
-            <label for="verifyValue">Текущее показание</label>
-            <input type="number" step="0.001" min="0" id="verifyValue" class="input input-lg" placeholder="Например: 1234.56" />
-          </div>
-
-          <div class="form-group checkbox-group">
-            <label>
-              <input type="checkbox" id="isMeterReplaced" />
-              <span>Замена счётчика (начать новый отсчёт)</span>
-            </label>
-          </div>
-
-          <div class="form-group hidden" id="oldFinalValueWrap">
-            <label for="oldFinalValue">Последнее показание старого счётчика</label>
-            <input type="number" step="0.001" min="0" id="oldFinalValue" class="input" placeholder="Показание на момент демонтажа" />
-          </div>
-
-          <div class="calc-summary">
-            <div><span>Предыдущее:</span> <strong id="calcPrev">0</strong></div>
-            <div><span>Расход:</span> <strong id="calcConsumption">0</strong></div>
-            <div><span>Тариф:</span> <strong id="calcTariff">0</strong></div>
-            <div><span>Стоимость:</span> <strong id="calcCost" class="text-accent">0.00 ₴</strong></div>
-          </div>
-
-          <button class="btn btn-success btn-block" id="btnConfirmSave">
-            ✓ Подтвердить и сохранить
-          </button>
-          <button class="btn btn-secondary btn-block hidden" id="btnCancelEdit" style="margin-top:6px;">
-            Отменить редактирование
-          </button>
-          <button class="btn btn-secondary btn-block" id="btnClearForm" style="margin-top:6px;">
-            Очистить форму
-          </button>
-        </div>
-      </section>
-
-      <!-- HISTORY -->
-      <section id="view-history" class="view">
-        <div class="card">
-          <h2 class="section-title">История показаний</h2>
-          <input type="search" id="historySearch" class="input history-search" placeholder="Поиск: дата, показание, счётчик…" aria-label="Поиск по истории показаний" />
-          <div class="form-row">
-            <select id="filterMeter" class="input">
-              <option value="all">Все счётчики</option>
-              <option value="gas">Газ</option>
-              <option value="electricity">Электричество</option>
-              <option value="water">Вода</option>
-            </select>
-            <input type="month" id="filterMonth" class="input" />
-          </div>
-          <div class="form-row" style="margin-top:8px;">
-            <select id="filterYear" class="input">
-              <option value="all">Все годы</option>
-            </select>
-            <button class="btn btn-secondary" id="btnResetFilters">Сбросить</button>
-          </div>
-        </div>
-        <div id="historyList" class="history-list"></div>
-      </section>
-
-      <!-- STATISTICS -->
-      <section id="view-stats" class="view">
-        <div class="card">
-          <h2 class="section-title">Статистика и аналитика</h2>
-          <div class="form-row">
-            <select id="statsMeter" class="input">
-              <option value="gas">Газ (м³)</option>
-              <option value="electricity">Электричество (кВт·ч)</option>
-              <option value="water">Вода (м³)</option>
-              <option value="cost">Все расходы (₴)</option>
-            </select>
-            <select id="statsPeriod" class="input">
-              <option value="6">6 месяцев</option>
-              <option value="12" selected>12 месяцев</option>
-              <option value="24">24 месяца</option>
-            </select>
-          </div>
-          <div class="chart-wrap">
-            <canvas id="statsChart" width="600" height="260"></canvas>
-          </div>
-        </div>
-
-        <div class="card" id="statsComparisonCard">
-          <h3 class="section-title">Сравнение периодов</h3>
-          <div id="statsComparisonBody" class="calc-summary"></div>
-        </div>
-      </section>
-
-      <!-- SETTINGS -->
-      <section id="view-settings" class="view">
-        <div class="card">
-          <h2 class="section-title">Счётчики и тарифы <span id="dirtySettingsBadge" class="dirty-badge hidden">не сохранено</span></h2>
-          <div id="meterSettingsContainer"></div>
-        </div>
-
-        <div class="card">
-          <h2 class="section-title">История тарифов</h2>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="thMeter">Счётчик</label>
-              <select id="thMeter" class="input">
-                <option value="gas">Газ</option>
-                <option value="electricity">Электричество</option>
-                <option value="water">Вода</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="thStartDate">Действует с</label>
-              <input type="date" id="thStartDate" class="input" />
-            </div>
-          </div>
-          <div class="form-row" style="align-items:end;">
-            <div class="form-group" style="margin-bottom:0;">
-              <label for="thTariff">Тариф</label>
-              <input type="number" step="0.01" min="0" id="thTariff" class="input" placeholder="Например: 7.96" />
-            </div>
-            <button class="btn btn-secondary" id="btnAddTariffHistory">+ Добавить тариф</button>
-          </div>
-          <div id="tariffHistoryList" class="tariff-list"></div>
-          <p class="hint">При добавлении или удалении тарифа связанные показания пересчитываются автоматически.</p>
-        </div>
-
-        <div class="card">
-          <h2 class="section-title">Google Apps Script & AI/OCR</h2>
-          <details class="advanced-config">
-            <summary>Технические настройки подключения (скрыты по умолчанию)</summary>
-            <div class="form-group" style="margin-top:10px;">
-              <label for="gasUrl">Web App URL (Google Apps Script)</label>
-              <input type="url" id="gasUrl" class="input" placeholder="URL хранится локально в настройках приложения" />
-            </div>
-            <div class="form-group">
-              <label for="apiToken">Токен доступа (опционально)</label>
-              <input type="password" id="apiToken" class="input" placeholder="Клиентский токен доступа" autocomplete="off" />
-            </div>
-            <div class="form-group checkbox-group">
-              <label>
-                <input type="checkbox" id="aiConsent" />
-                <span>Разрешить отправку фото в настроенный AI/OCR API и синхронизацию фото</span>
-              </label>
-            </div>
-            <p class="hint">Секреты OCR API должны храниться в Script Properties на стороне Apps Script. Скрытие этого раздела — только упрощение интерфейса, не механизм защиты.</p>
-          </details>
-          <div class="form-group">
-            <label for="currencyLabel">Валюта отображения</label>
-            <input type="text" id="currencyLabel" class="input" value="₴" />
-          </div>
-          <div class="form-row">
-            <button class="btn btn-primary" id="btnSaveSettings">Сохранить настройки</button>
-            <button class="btn btn-secondary" id="btnForceSync">Синхронизировать</button>
-          </div>
-          <button class="btn btn-secondary btn-block" id="btnTestConnection" style="margin-top:8px;">Проверить подключение к серверу</button>
-          <div id="connectionStatus" class="info-box hidden"></div>
-          <div id="queueStatusInfo" class="info-box hidden"></div>
-          <button class="btn btn-secondary btn-block" id="btnResendAll" style="margin-top:8px;">Отправить все записи в таблицу заново</button>
-          <div class="info-box" style="margin-top:8px;">Строки обновляются по уникальному ID записи, дубли не создаются.</div>
-        </div>
-
-        <div class="card"><h2 class="section-title">Папка резервных копий</h2><p class="hint">Основная база остаётся в IndexedDB браузера. Выбери папку для ручного сохранения JSON-копий всех квартир.</p><div id="backupFolderStatus" class="info-box">Папка не выбрана</div><div class="form-row"><button class="btn btn-secondary" id="btnChooseBackupFolder">Выбрать папку</button><button class="btn btn-primary" id="btnSaveBackupFolder">Сохранить копию</button></div><p class="hint">Если браузер не поддерживает выбор папки, используй экспорт JSON ниже.</p></div>
-        <div class="card">
-          <h2 class="section-title">Резервное копирование и экспорт</h2>
-          <div class="form-row">
-            <button class="btn btn-secondary" id="btnExportCsv">Экспорт CSV</button>
-            <button class="btn btn-secondary" id="btnExportJson">Экспорт JSON</button>
-          </div>
-          <div class="form-group" style="margin-top:10px;">
-            <label class="btn btn-secondary btn-block">
-              Восстановить из JSON
-              <input type="file" id="inputRestoreJson" accept="application/json,application/octet-stream,.json" hidden />
-            </label>
-          </div>
-          <p class="hint">Токен доступа не включается в резервную копию. Перед импортом показывается сводка и предлагается сохранить текущую базу.</p>
-        </div>
-      </section>
-    </main>
-
-    <!-- Bottom Navigation -->
-    <nav class="bottom-nav">
-      <button class="nav-btn active" data-view="dashboard"><span>🏠</span><small>Главная</small></button>
-      <button class="nav-btn" data-view="apartments"><span>🏢</span><small>Квартиры</small></button>
-      <button class="nav-btn" data-view="add"><span>➕</span><small>Добавить</small></button>
-      <button class="nav-btn" data-view="history"><span>📜</span><small>История</small></button>
-      <button class="nav-btn" data-view="stats"><span>📊</span><small>Аналитика</small></button>
-      <button class="nav-btn" data-view="settings"><span>⚙️</span><small>Настройки</small></button>
-    </nav>
-  </div>
-
-  <!-- Live Camera -->
-  <div id="liveCameraModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Камера счётчика">
-    <div class="modal-content live-camera-content">
-      <div class="live-camera-head"><strong>Съёмка счётчика</strong><button class="btn btn-secondary btn-sm" id="btnCloseLiveCamera" type="button">Закрыть</button></div>
-      <video id="liveCameraVideo" autoplay playsinline muted></video>
-      <div class="live-camera-actions">
-        <button class="btn btn-accent" id="btnCaptureLivePhoto" type="button">● Снять фото</button>
-        <button class="btn btn-secondary" id="btnFinishLiveCamera" type="button">Готово</button>
-      </div>
-      <p class="hint">Можно сделать несколько снимков подряд. Фото добавляются в общую ленту.</p>
-    </div>
-  </div>
-
-  <!-- Photo Modal -->
-  <div id="photoModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Фото счётчика">
-    <div class="modal-content">
-      <button class="modal-close" id="btnCloseModal" aria-label="Закрыть" style="z-index:2;">×</button>
-      <div class="modal-img-wrap" id="modalImgWrap">
-        <img id="modalImage" alt="Фото счётчика" />
-        <div id="cropSelection" class="crop-selection hidden"></div>
-      </div>
-      <div class="modal-zoom-bar" style="flex-wrap:wrap;">
-        <button class="btn btn-secondary btn-sm" id="btnZoomOut" title="Уменьшить">−</button>
-        <span class="modal-zoom-level" id="modalZoomLevel">100%</span>
-        <button class="btn btn-secondary btn-sm" id="btnZoomIn" title="Увеличить">+</button>
-        <button class="btn btn-secondary btn-sm" id="btnZoomReset" title="Сбросить масштаб">Сброс</button>
-        <button class="btn btn-secondary btn-sm" id="btnModalRotate" title="Повернуть на 90°">↻</button>
-        <button class="btn btn-secondary btn-sm" id="btnModalSelectCrop" title="Выделить область с цифрами">▣ Цифры</button>
-        <button class="btn btn-success btn-sm" id="btnModalApplyCrop" disabled title="Использовать выделенную область для OCR">Применить</button>
-        <button class="btn btn-secondary btn-sm" id="btnModalResetCrop" title="Сбросить область для OCR">Сброс</button>
-        <button class="btn btn-success btn-sm" id="btnModalCropSave" style="flex:1 1 auto;min-width:116px;" title="Обрезать по текущей области просмотра и сохранить">✂ Сохранить кадр</button>
-      </div>
-      <div id="modalOcrPreview" class="modal-ocr-preview hidden">
-        <img id="modalOcrPreviewImage" alt="Сохранённый фрагмент для OCR" />
-        <span><strong>Фрагмент для OCR</strong><small>Сохранён отдельно, оригинал не изменён</small></span>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary btn-sm hidden" id="btnModalPrev" aria-label="Предыдущее фото">‹</button>
-        <p id="modalCaption" class="modal-caption"></p>
-        <button class="btn btn-secondary btn-sm hidden" id="btnModalNext" aria-label="Следующее фото">›</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast -->
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
-  <script>
-(() => {
-  const installButton = document.getElementById('btnInstallApp');
-  let installPrompt = null;
-
-  if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
-    installButton.hidden = true;
-  }
-
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    installPrompt = event;
-    installButton.textContent = '＋ Установить';
-    installButton.title = 'Установить Meter Control';
-  });
-
-  installButton.addEventListener('click', async () => {
-    if (!installPrompt) {
-      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-      alert(isIOS
-        ? 'Чтобы установить приложение на iPhone/iPad:\n1. Откройте страницу в Safari.\n2. Нажмите «Поделиться».\n3. Выберите «На экран Домой».'
-        : 'Откройте меню браузера и выберите «Установить Meter Control» или «Установить приложение». После первой загрузки приложение сможет работать без интернета.');
-      return;
-    }
-    installPrompt.prompt();
-    try { await installPrompt.userChoice; } catch (_) {}
-    installPrompt = null;
-  });
-
-  window.addEventListener('appinstalled', () => {
-    installButton.textContent = '✓ Установлено';
-    installButton.disabled = true;
-    installButton.title = 'Meter Control установлено';
-  });
-
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('../../sw.js', { scope: '../../' }).catch((error) => {
-        console.warn('Meter Control: service worker не зарегистрирован', error);
-      });
-    });
-  }
-})();
-  </script>
-
-  <script>
-// === storage.js ===
-const Storage = (() => {
-  const DB_NAME = 'MeterControlDB';
-  const DB_VERSION = 1;
-  const APP_VERSION = '1.11.0';
-  let db = null;
-
-  const METER_TYPES = ['gas', 'electricity', 'water'];
-
-  const DEFAULT_METERS = {
-    gas: {
-      type: 'gas',
-      name: 'Газ',
-      unit: 'м³',
-      serial: '',
-      digits: 5,
-      decimals: 3,
-      tariff: 7.96,
-      installDate: '2024-01-01',
-      initialReading: 0,
-      avgMonthlyLimit: 350,
-      active: true
-    },
-    electricity: {
-      type: 'electricity',
-      name: 'Электричество',
-      unit: 'кВт·ч',
-      serial: '',
-      digits: 6,
-      decimals: 1,
-      tariff: 4.32,
-      installDate: '2024-01-01',
-      initialReading: 0,
-      avgMonthlyLimit: 600,
-      active: true
-    },
-    water: {
-      type: 'water',
-      name: 'Вода',
-      unit: 'м³',
-      serial: '',
-      digits: 5,
-      decimals: 3,
-      tariff: 30.38,
-      installDate: '2024-01-01',
-      initialReading: 0,
-      avgMonthlyLimit: 25,
-      active: true
-    }
-  };
-
-  const DEFAULT_SETTINGS = {
-    gasUrl: '',
-    apiToken: '',
-    aiConsent: false,
-    currency: '₴'
-  };
-
-  function clone(obj) {
-    return JSON.parse(JSON.stringify(obj));
-  }
-
-  function mergeMeters(stored) {
-    const result = clone(DEFAULT_METERS);
-    if (stored && typeof stored === 'object') {
-      METER_TYPES.forEach((type) => {
-        const saved = stored[type];
-        if (saved && typeof saved === 'object') {
-          result[type] = { ...result[type], ...saved, type };
-        }
-      });
-    }
-    return result;
-  }
-
-  function openDB() {
-    if (db) return Promise.resolve(db);
-    return new Promise((resolve, reject) => {
-      if (!('indexedDB' in window)) {
-        reject(new Error('Браузер не поддерживает IndexedDB'));
-        return;
-      }
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = (e) => {
-        const database = e.target.result;
-        if (!database.objectStoreNames.contains('readings')) {
-          database.createObjectStore('readings', { keyPath: 'id' });
-        }
-        if (!database.objectStoreNames.contains('photos')) {
-          database.createObjectStore('photos', { keyPath: 'id' });
-        }
-        if (!database.objectStoreNames.contains('queue')) {
-          database.createObjectStore('queue', { keyPath: 'id' });
-        }
-        if (!database.objectStoreNames.contains('kv')) {
-          database.createObjectStore('kv', { keyPath: 'key' });
-        }
-      };
-      req.onsuccess = (e) => {
-        db = e.target.result;
-        db.onversionchange = () => {
-          db.close();
-          db = null;
-        };
-        resolve(db);
-      };
-      req.onerror = (e) => reject(e.target.error || new Error('Ошибка открытия базы данных'));
-      req.onblocked = () => reject(new Error('База данных занята другой вкладкой'));
-    });
-  }
-
-  async function tx(storeName, mode, operation) {
-    const database = await openDB();
-    return new Promise((resolve, reject) => {
-      let transaction;
-      try {
-        transaction = database.transaction(storeName, mode);
-      } catch (err) {
-        reject(err);
-        return;
-      }
-      const store = transaction.objectStore(storeName);
-      let result;
-      let req;
-      try {
-        req = operation(store);
-      } catch (err) {
-        reject(err);
-        return;
-      }
-      req.onsuccess = () => {
-        result = req.result;
-      };
-      transaction.oncomplete = () => resolve(result);
-      transaction.onerror = () => reject(transaction.error || req.error);
-      transaction.onabort = () => reject(transaction.error || new Error('Транзакция отменена'));
-    });
-  }
-
-  async function getKV(key, fallback) {
-    const res = await tx('kv', 'readonly', (s) => s.get(key));
-    return res ? res.value : fallback;
-  }
-
-  async function setKV(key, value) {
-    return tx('kv', 'readwrite', (s) => s.put({ key, value }));
-  }
-
-  async function getApartments(){const v=await getKV('apartments',[]);return Array.isArray(v)?v:[];}
-  async function saveApartments(v){return setKV('apartments',Array.isArray(v)?v:[]);}
-  async function getActiveApartmentId(){return getKV('activeApartmentId',null);}
-  async function setActiveApartmentId(v){return setKV('activeApartmentId',v);}
-  async function getBackupDirectoryHandle(){return getKV('backupDirectoryHandle',null);}
-  async function setBackupDirectoryHandle(v){return setKV('backupDirectoryHandle',v);}
-  async function getMeters() {
-    return mergeMeters(await getKV('meters', null));
-  }
-
-  async function saveMeters(meters) {
-    return setKV('meters', mergeMeters(meters));
-  }
-
-  async function getTariffHistory() {
-    const list = await getKV('tariffHistory', []);
-    return Array.isArray(list) ? list : [];
-  }
-
-  async function saveTariffHistory(list) {
-    return setKV('tariffHistory', Array.isArray(list) ? list : []);
-  }
-
-  async function getSettings() {
-    const stored = await getKV('settings', null);
-    return { ...DEFAULT_SETTINGS, ...(stored && typeof stored === 'object' ? stored : {}) };
-  }
-
-  async function saveSettings(settings) {
-    return setKV('settings', { ...DEFAULT_SETTINGS, ...(settings || {}) });
-  }
-
-  function compareReadingsDesc(a, b) {
-    const da = String(a.date || '');
-    const dbDate = String(b.date || '');
-    if (da !== dbDate) return da < dbDate ? 1 : -1;
-    const ca = String(a.createdAt || '');
-    const cb = String(b.createdAt || '');
-    if (ca !== cb) return ca < cb ? 1 : -1;
-    return 0;
-  }
-
-  async function getAllReadings() {
-    const list = await tx('readings', 'readonly', (s) => s.getAll());
-    return (list || []).sort(compareReadingsDesc);
-  }
-
-  async function getReading(id) {
-    return tx('readings', 'readonly', (s) => s.get(id));
-  }
-
-  async function saveReading(reading) {
-    return tx('readings', 'readwrite', (s) => s.put(reading));
-  }
-
-  async function deleteReading(id) {
-    return tx('readings', 'readwrite', (s) => s.delete(id));
-  }
-
-  async function savePhoto(photoObj) {
-    return tx('photos', 'readwrite', (s) => s.put(photoObj));
-  }
-
-  async function getPhoto(id) {
-    return tx('photos', 'readonly', (s) => s.get(id));
-  }
-
-  async function deletePhoto(id) {
-    return tx('photos', 'readwrite', (s) => s.delete(id));
-  }
-
-  async function getAllPhotos() {
-    return tx('photos', 'readonly', (s) => s.getAll());
-  }
-
-  async function addToQueue(item) {
-    return tx('queue', 'readwrite', (s) => s.put(item));
-  }
-
-  async function getQueue() {
-    return tx('queue', 'readonly', (s) => s.getAll());
-  }
-
-  async function removeFromQueue(id) {
-    return tx('queue', 'readwrite', (s) => s.delete(id));
-  }
-
-  async function deleteReadingCascade(reading) {
-    if (!reading || !reading.id) return;
-    const photoIds = new Set();
-    if (reading.photoId) photoIds.add(reading.photoId);
-    if (Array.isArray(reading.photoIds)) reading.photoIds.forEach((id) => photoIds.add(id));
-    for (const pid of photoIds) {
-      try {
-        await deletePhoto(pid);
-      } catch (err) {
-        console.warn('Не удалось удалить фото:', pid, err);
-      }
-    }
-    await removeFromQueue(`q_${reading.id}`);
-    await deleteReading(reading.id);
-    // Добавляем задачу удаления в очередь синхронизации
-    await addToQueue({
-      id: `del_${reading.id}`,
-      action: 'deleteReading',
-      payload: { readingId: reading.id, meterType: reading.meterType }
-    });
-  }
-
-  async function exportAll() {
-    const settings = await getSettings();
-    const apartments = await getApartments();
-    const activeApartmentId = await getActiveApartmentId();
-    const activeApartment = apartments.find((a) => a.id === activeApartmentId) || apartments[0];
-    return {
-      version: APP_VERSION,
-      format: 'meter-control-backup',
-      apartments,
-      activeApartmentId,
-      exportedAt: new Date().toISOString(),
-      meters: activeApartment?.meters || await getMeters(),
-      tariffHistory: activeApartment?.tariffHistory || await getTariffHistory(),
-      settings: { ...settings, apiToken: '' },
-      readings: await getAllReadings(),
-      photos: await getAllPhotos()
-    };
-  }
-
-  async function inspectBackup(data) {
-    if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      throw new Error('файл не содержит объект резервной копии');
-    }
-    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos'];
-    if (!known.some((k) => k in data)) {
-      throw new Error('в файле нет данных Meter Control');
-    }
-    const existing = await getAllReadings();
-    const existingIds = new Set(existing.map((r) => r.id));
-    const seenIds = new Set();
-    let newCount = 0;
-    let updateCount = 0;
-    let duplicateFileIds = 0;
-
-    if (Array.isArray(data.readings)) {
-      for (const r of data.readings) {
-        if (!r || typeof r !== 'object' || !r.id || !METER_TYPES.includes(r.meterType)) continue;
-        if (seenIds.has(r.id)) {
-          duplicateFileIds += 1;
-          continue;
-        }
-        seenIds.add(r.id);
-        if (existingIds.has(r.id)) updateCount += 1;
-        else newCount += 1;
-      }
-    }
-
-    return {
-      version: data.version || 'не указана',
-      exportedAt: data.exportedAt || '',
-      newCount,
-      updateCount,
-      duplicateFileIds,
-      tariffsCount: Array.isArray(data.tariffHistory) ? data.tariffHistory.length : 0,
-      photosCount: Array.isArray(data.photos) ? data.photos.length : 0
-    };
-  }
-
-  async function importAll(data) {
-    await inspectBackup(data);
-    if (Array.isArray(data.apartments) && data.apartments.length) {
-      const current=await getApartments();const merged=new Map(current.map(a=>[a.id,a]));
-      data.apartments.forEach(a=>{if(a&&a.id)merged.set(a.id,a);});
-      await saveApartments(Array.from(merged.values()));
-    }
-    if (data.activeApartmentId) await setActiveApartmentId(data.activeApartmentId);
-    if (!Array.isArray(data.apartments) && (data.meters || Array.isArray(data.tariffHistory))) {
-      const list=await getApartments();const active=await getActiveApartmentId();const apt=list.find(a=>a.id===active)||list[0];
-      if(apt){if(data.meters)apt.meters=data.meters;if(Array.isArray(data.tariffHistory))apt.tariffHistory=data.tariffHistory;await saveApartments(list);}
-      else {if(data.meters)await saveMeters(data.meters);if(Array.isArray(data.tariffHistory))await saveTariffHistory(data.tariffHistory);}
-    }
-
-    if (data.settings && typeof data.settings === 'object') {
-      const current = await getSettings();
-      const next = { ...current, ...data.settings };
-      if (!data.settings.apiToken) next.apiToken = current.apiToken;
-      await saveSettings(next);
-    }
-
-    const seen = new Set();
-    if (Array.isArray(data.readings)) {
-      for (const r of data.readings) {
-        if (!r || typeof r !== 'object' || !r.id) continue;
-        if (!METER_TYPES.includes(r.meterType)) continue;
-        if (seen.has(r.id)) continue;
-        seen.add(r.id);
-        const date = typeof r.date === 'string' ? r.date : '';
-        if (!date) continue;
-        const fallbackId=r.apartmentId||data.activeApartmentId||(await getActiveApartmentId());
-        await saveReading({ ...r, apartmentId:fallbackId, month:r.month||date.slice(0,7) });
-      }
-    }
-
-    if (Array.isArray(data.photos)) {
-      for (const p of data.photos) {
-        if (!p || typeof p !== 'object' || !p.id || typeof p.dataUrl !== 'string') continue;
-        await savePhoto(p);
-      }
-    }
-  }
-
-  return {
-    APP_VERSION,
-    METER_TYPES,
-    DEFAULT_METERS,
-    openDB,
-    getMeters,
-    saveMeters,
-    getTariffHistory,
-    saveTariffHistory,
-    getSettings,
-    saveSettings,
-    getApartments,
-    saveApartments,
-    getActiveApartmentId,
-    setActiveApartmentId,
-    getBackupDirectoryHandle,
-    setBackupDirectoryHandle,
-    getAllReadings,
-    getReading,
-    saveReading,
-    deleteReading,
-    deleteReadingCascade,
-    savePhoto,
-    getPhoto,
-    deletePhoto,
-    getAllPhotos,
-    addToQueue,
-    getQueue,
-    removeFromQueue,
-    exportAll,
-    inspectBackup,
-    importAll
-  };
-})();
-
-// Keep the visible header version tied to the application version constant.
-document.getElementById('app-version').textContent = Storage.APP_VERSION;
-
-// === calculations.js ===
-const Calculations = (() => {
-  function getTariffForDate(meterType, dateStr, meters, tariffHistory) {
-    const matches = (tariffHistory || []).filter(
-      (t) =>
-        t.meterType === meterType &&
-        t.startDate <= dateStr &&
-        (!t.endDate || t.endDate >= dateStr)
-    );
-    if (matches.length > 0) {
-      matches.sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
-      return Number(matches[0].tariff);
-    }
-    return Number(meters[meterType]?.tariff || 0);
-  }
-
-  function getPreviousReading(meterType, dateStr, readings, meterConfig, excludeId = null) {
-    const filtered = readings
-      .filter((r) => r.meterType === meterType && r.id !== excludeId && r.date <= dateStr)
-      .sort((a, b) => {
-        if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-        const ca = a.createdAt || '';
-        const cb = b.createdAt || '';
-        if (ca !== cb) return ca < cb ? 1 : -1;
-        return 0;
-      });
-    if (filtered.length > 0) return Number(filtered[0].currentValue);
-    return Number(meterConfig?.initialReading || 0);
-  }
-
-  function calculate(currentValue, prevValue, tariff, isReplaced = false) {
-    const cur = Number(currentValue);
-    const prev = Number(prevValue);
-    const t = Number(tariff);
-    const consumption = isReplaced ? cur : cur - prev;
-    const cost = consumption * t;
-    return {
-      consumption,
-      cost,
-      costDisplay: cost.toFixed(2)
-    };
-  }
-
-  function findDuplicateForMonth(meterType, month, readings, editingId = null) {
-    return readings.find(
-      (r) => r.meterType === meterType && r.month === month && r.id !== editingId && !r.isMeterReplaced
-    ) || null;
-  }
-
-  function runChecks({ meterType, month, dateStr, currentValue, prevValue, consumption, isReplaced, readings, meterConfig, duplicatePhoto, editingId = null }) {
-    const warnings = [];
-    const errors = [];
-    if (!Number.isFinite(currentValue)) {
-      errors.push('Введите корректное числовое показание.');
-      return { warnings, errors };
-    }
-    if (currentValue < 0) {
-      errors.push('Показание не может быть отрицательным.');
-    }
-    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-      errors.push('Укажите корректную дату показания.');
-    }
-    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
-      errors.push('Укажите расчётный месяц.');
-    } else if (dateStr && dateStr.slice(0, 7) !== month) {
-      warnings.push(`Дата (${dateStr}) не совпадает с выбранным расчётным месяцем (${month}).`);
-    }
-    if (!isReplaced && currentValue < prevValue) {
-      errors.push(`Отрицательный расход: новое показание (${currentValue}) меньше предыдущего (${prevValue}). Отметьте «Замена счётчика», если прибор менялся.`);
-    }
-    if (!isReplaced && meterConfig?.avgMonthlyLimit && consumption > meterConfig.avgMonthlyLimit) {
-      warnings.push(`Необычно высокий расход: ${consumption.toFixed(3)} ${meterConfig.unit} (порог: ${meterConfig.avgMonthlyLimit}).`);
-    }
-    if (duplicatePhoto) {
-      warnings.push('Эта фотография уже загружалась ранее (совпадение хеша).');
-    }
-    return { warnings, errors };
-  }
-
-  return { getTariffForDate, getPreviousReading, calculate, findDuplicateForMonth, runChecks };
-})();
-
-// === camera.js ===
-const Camera = (() => {
-  function hasSubtle() {
-    return !!(window.crypto && crypto.subtle && typeof crypto.subtle.digest === 'function');
-  }
-
-  async function computeHash(dataUrl) {
-    const buf = await fetch(dataUrl).then((r) => r.arrayBuffer());
-    if (hasSubtle()) {
-      try {
-        const hashBuf = await crypto.subtle.digest('SHA-256', buf);
-        return Array.from(new Uint8Array(hashBuf))
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-      } catch (err) {}
-    }
-    const bytes = new Uint8Array(buf);
-    let h1 = 0x811c9dc5;
-    let h2 = (0x9e3779b9 ^ bytes.length) >>> 0;
-    for (let i = 0; i < bytes.length; i++) {
-      h1 = Math.imul(h1 ^ bytes[i], 0x01000193) >>> 0;
-      h2 = (Math.imul(h2 ^ bytes[i], 0x85ebca6b) + i) >>> 0;
-    }
-    return 'fnv:' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0') + '-' + bytes.length.toString(16);
-  }
-
-  function uuid() {
-    if (window.crypto && typeof crypto.randomUUID === 'function') {
-      try { return crypto.randomUUID(); } catch (err) {}
-    }
-    if (window.crypto && typeof crypto.getRandomValues === 'function') {
-      const b = crypto.getRandomValues(new Uint8Array(16));
-      b[6] = (b[6] & 0x0f) | 0x40;
-      b[8] = (b[8] & 0x3f) | 0x80;
-      const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-    }
-    return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  }
-
-  function compressImage(file, maxSize = 1600, quality = 0.85) {
-    return new Promise((resolve, reject) => {
-      const fail = () => reject(new Error('не удалось прочитать изображение'));
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            if (!img.width || !img.height) { fail(); return; }
-            const scale = Math.min(1, maxSize / img.width, maxSize / img.height);
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-            resolve(canvas.toDataURL(mime, quality));
-          } catch (err) { fail(); }
-        };
-        img.onerror = fail;
-        img.src = e.target.result;
-      };
-      reader.onerror = fail;
-      reader.readAsDataURL(file);
-    });
-  }
-
-  function buildFileName(month, meterType, index = 0) {
-    const map = { gas: 'Gas', electricity: 'Electricity', water: 'Water' };
-    const suffix = index > 0 ? `-${index + 1}` : '';
-    return `${month || 'misc'}-${map[meterType] || 'Meter'}${suffix}.jpg`;
-  }
-
-  function rotateImage(dataUrl, degrees = 90) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const rad = (degrees * Math.PI) / 180;
-          const swap = Math.abs(degrees) % 180 === 90;
-          const canvas = document.createElement('canvas');
-          canvas.width = swap ? img.height : img.width;
-          canvas.height = swap ? img.width : img.height;
-          const ctx = canvas.getContext('2d');
-          ctx.translate(canvas.width / 2, canvas.height / 2);
-          ctx.rotate(rad);
-          ctx.drawImage(img, -img.width / 2, -img.height / 2);
-          const mime = dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
-          resolve(canvas.toDataURL(mime, 0.85));
-        } catch (err) { reject(err); }
-      };
-      img.onerror = () => reject(new Error('не удалось повернуть изображение'));
-      img.src = dataUrl;
-    });
-  }
-
-  return { computeHash, compressImage, rotateImage, buildFileName, uuid };
-})();
-
-// === recognition.js ===
-const Recognition = (() => {
-  const OCR_TIMEOUT_MS = 90000;
-
-  async function recognize(photoDataUrl, meterType, settings, prevValue) {
-    if (!settings.gasUrl) {
-      throw new Error('Не указан Web App URL (Google Apps Script) в настройках');
-    }
-    if (!settings.aiConsent) {
-      throw new Error('в разделе «Настройки» поставьте галочку «Разрешить отправку фото в настроенный AI/OCR API»');
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), OCR_TIMEOUT_MS);
-    let res;
-    try {
-      res = await fetch(settings.gasUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'ocr',
-          token: settings.apiToken || '',
-          meterType,
-          prevValue,
-          imageBase64: photoDataUrl
-        }),
-        signal: controller.signal
-      });
-    } catch (err) {
-      if (err && err.name === 'AbortError') {
-        throw new Error('превышено время ожидания ответа сервера');
-      }
-      throw new Error('не удалось связаться с сервером — проверьте Web App URL в «Настройках»');
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const text = await res.text();
-    let data = null;
-    try { data = JSON.parse(text); } catch (err) { data = null; }
-    if (!data || typeof data !== 'object') {
-      throw new Error(res.ok ? 'сервер вернул не JSON' : `сервер вернул ошибку ${res.status}`);
-    }
-    if (!data.ok) throw new Error(data.error || 'ошибка AI/OCR');
-    if (data.result === undefined || data.result === null) throw new Error('пустой ответ распознавания');
-    return data.result;
-  }
-
-  return { recognize };
-})();
-
-// === sync.js ===
-const Sync = (() => {
-  const SYNC_TIMEOUT_MS = 30000;
-  let syncing = false;
-  let rerunRequested = false;
-
-  async function postToGas(settings, body) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
-    try {
-      const res = await fetch(settings.gasUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-      const text = await res.text();
-      let data;
-      try { data = JSON.parse(text); } catch (err) {
-        throw new Error(res.ok ? 'сервер вернул не JSON' : `ошибка сервера ${res.status}`);
-      }
-      if (!data || !data.ok) throw new Error((data && data.error) || 'ошибка синхронизации');
-      return data;
-    } catch (err) {
-      if (err && err.name === 'AbortError') throw new Error('превышено время ожидания');
-      throw err;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function runOnce(onStatusChange) {
-    const settings = await Storage.getSettings();
-    const queue = await Storage.getQueue();
-
-    if (!settings.gasUrl) {
-      if (onStatusChange) onStatusChange('local', queue.length);
-      return { status: 'local', remaining: queue.length };
-    }
-    if (queue.length === 0) {
-      if (onStatusChange) onStatusChange('online', 0);
-      return { status: 'online', remaining: 0 };
-    }
-    if (!navigator.onLine) {
-      if (onStatusChange) onStatusChange('offline', queue.length);
-      return { status: 'offline', remaining: queue.length };
-    }
-
-    if (onStatusChange) onStatusChange('syncing', queue.length);
-    let done = 0;
-
-    for (const item of queue) {
-      try {
-        const action = item.action || 'syncReading';
-        const data = await postToGas(settings, {
-          action,
-          token: settings.apiToken || '',
-          payload: item.payload
-        });
-
-        if (action === 'syncReading') {
-          const queuedReading = item.payload && item.payload.reading;
-          if (queuedReading && queuedReading.id) {
-            const fresh = await Storage.getReading(queuedReading.id);
-            if (fresh && (fresh.createdAt || '') === (queuedReading.createdAt || '')) {
-              fresh.syncStatus = 'Записано в Google Sheets';
-              if (data.photoUrl) fresh.photoUrl = data.photoUrl;
-              await Storage.saveReading(fresh);
-            }
-          }
-        }
-        await Storage.removeFromQueue(item.id);
-        done += 1;
-      } catch (err) {
-        console.warn('Sync error:', err);
-        const remaining = queue.length - done;
-        if (onStatusChange) onStatusChange('error', remaining);
-        return { status: 'error', remaining, error: (err && err.message) || String(err) };
-      }
-    }
-
-    if (onStatusChange) onStatusChange('online', 0);
-    return { status: 'online', remaining: 0, synced: done };
-  }
-
-  async function processQueue(onStatusChange) {
-    if (syncing) {
-      rerunRequested = true;
-      return { status: 'busy', remaining: 0 };
-    }
-    syncing = true;
-    let result = { status: 'online', remaining: 0 };
-    try {
-      do {
-        rerunRequested = false;
-        result = await runOnce(onStatusChange);
-      } while (rerunRequested && result.status !== 'error');
-    } catch (err) {
-      console.warn('Sync error:', err);
-      result = { status: 'error', remaining: 0, error: (err && err.message) || String(err) };
-      if (onStatusChange) onStatusChange('error', 0);
-    } finally {
-      syncing = false;
-    }
-    return result;
-  }
-
-  return { processQueue };
-})();
-
-// === statistics.js ===
-const Statistics = (() => {
-  function drawBarChart(canvas, labels, values, unit, color) {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const cssW = canvas.clientWidth || 600;
-    const cssH = 260;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
-
-    const w = cssW;
-    const h = cssH;
-
-    if (!values || values.length === 0) {
-      ctx.fillStyle = '#8b949e';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Недостаточно данных для графика', w / 2, h / 2);
-      return;
-    }
-
-    const pad = { top: 28, right: 14, bottom: 36, left: 16 };
-    const maxVal = Math.max(...values.map((v) => Math.max(0, Number(v) || 0)), 1);
-    const chartW = w - pad.left - pad.right;
-    const chartH = h - pad.top - pad.bottom;
-    const gap = chartW / values.length;
-    const barW = Math.max(3, Math.min(42, gap * 0.62));
-
-    ctx.font = '11px sans-serif';
-    const minLabelGap = 34;
-    const step = Math.max(1, Math.ceil(minLabelGap / gap));
-    const showAxisLabel = (i) => (values.length - 1 - i) % step === 0;
-
-    ctx.strokeStyle = '#30363d';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(pad.left, pad.top);
-    ctx.lineTo(pad.left, h - pad.bottom);
-    ctx.lineTo(w - pad.right, h - pad.bottom);
-    ctx.stroke();
-
-    values.forEach((raw, i) => {
-      if (raw === null || raw === undefined) return;
-      const v = Number(raw);
-      if (!Number.isFinite(v)) return;
-      const barH = (Math.max(0, v) / maxVal) * chartH;
-      const x = pad.left + i * gap + (gap - barW) / 2;
-      const y = h - pad.bottom - barH;
-
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, barW, barH);
-
-      ctx.textAlign = 'center';
-      if (v !== 0 && showAxisLabel(i)) {
-        ctx.fillStyle = v < 0 ? '#f85149' : '#f0f6fc';
-        const label = Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(1);
-        ctx.fillText(v < 0 ? `${label}!` : label, x + barW / 2, Math.max(12, y - 6));
-      }
-
-      if (showAxisLabel(i)) {
-        ctx.fillStyle = '#8b949e';
-        ctx.fillText(String(labels[i] || '').slice(2), x + barW / 2, h - pad.bottom + 18);
-      }
-    });
-
-    ctx.fillStyle = '#8b949e';
-    ctx.textAlign = 'left';
-    ctx.fillText(unit, pad.left, 18);
-  }
-
-  function shiftMonth(monthStr, delta) {
-    const parts = String(monthStr).split('-').map(Number);
-    const d = new Date(parts[0], (parts[1] || 1) - 1 + delta, 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  }
-
-  // Возвращает только те месяцы, по которым есть реальные данные (без фиктивных нулей)
-  function buildMonthlySeries(readings, meterKey, monthsCount) {
-    const map = {};
-    let latest = null;
-
-    readings.forEach((r) => {
-      if (meterKey !== 'cost' && r.meterType !== meterKey) return;
-      const month = String(r.month || '');
-      if (!/^\d{4}-\d{2}$/.test(month)) return;
-      const val = meterKey === 'cost' ? Number(r.cost) : Number(r.consumption);
-      if (!Number.isFinite(val)) return;
-      map[month] = (map[month] || 0) + val;
-      if (!latest || month > latest) latest = month;
-    });
-
-    if (!latest) return { labels: [], values: [] };
-
-    const count = Math.max(1, Number(monthsCount) || 12);
-    const minMonth = shiftMonth(latest, -(count - 1));
-    const labels = Object.keys(map).filter((m) => m >= minMonth && m <= latest).sort();
-    const values = labels.map((m) => map[m]);
-    return { labels, values };
-  }
-
-  return { drawBarChart, buildMonthlySeries, shiftMonth };
-})();
-
 // === app.js ===
 const App = (() => {
   let state = {
@@ -2020,6 +9,7 @@ const App = (() => {
     settings: {},
     readings: [],
     pendingPhotos: [],
+    pendingCaptureCount: 0,
     editingId: null,
     dirtyAdd: false,
     dirtySettings: false
@@ -2146,11 +136,22 @@ const App = (() => {
     if (!addDate.value) addDate.value = dateStr;
     if (!addMonth.value) addMonth.value = monthStr;
 
+    const savedPendingPhotos = await Storage.getPendingPhotos();
+    state.pendingPhotos = savedPendingPhotos.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
+    state.pendingCaptureCount = savedPendingPhotos.filter(p => p.apartmentId === state.activeApartmentId).length;
+    if (state.pendingPhotos.length) {
+      const firstPending = state.pendingPhotos[0];
+      if (firstPending.meterType) document.getElementById('addMeterType').value = firstPending.meterType;
+      if (firstPending.date) document.getElementById('addDate').value = firstPending.date;
+      if (firstPending.month) document.getElementById('addMonth').value = firstPending.month;
+      renderPhotoPreviews();
+    }
     updateApartmentSelectors();renderApartmentManager();renderDashboard();
     renderSettings();
     updateVerifyCalc();
     updateDirtyBadges();
     Sync.processQueue(updateSyncBadge);
+    if (navigator.onLine) setTimeout(() => retryPendingOcrQueue(), 500);
   }
 
 
@@ -2269,7 +270,7 @@ const App = (() => {
   }
 
   async function finishApartmentWizard(){const d=wizardDraft,id="apt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),meters=JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));Storage.METER_TYPES.forEach(t=>{meters[t].active=d.meterTypes.includes(t);if(meters[t].active){meters[t].initialReading=Number(d.initial[t]||0);meters[t].tariff=Number(d.tariffs[t]??meters[t].tariff);}});const a={id,number:d.number,name:d.name||("Квартира "+d.number),meterTypes:d.meterTypes.slice(),meters,tariffHistory:[],meterProfiles:{},createdAt:new Date().toISOString()};state.apartments.push(a);await Storage.saveApartments(state.apartments);state.activeApartmentId=id;await Storage.setActiveApartmentId(id);wizardDraft=null;document.getElementById("apartmentWizardCard").classList.add("hidden");await loadApartmentData();showToast("Квартира создана. Добавьте эталонные фото счётчиков.");switchView("apartments",true);await openMeterProfileSetup(id);}
-  async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
+  async function loadApartmentData(){const a=activeApartment();if(!a)return;state.meters=a.meters||JSON.parse(JSON.stringify(Storage.DEFAULT_METERS));state.tariffHistory=a.tariffHistory||[];await Storage.setActiveApartmentId(a.id);await refreshActiveReadings();const pending=await Storage.getPendingPhotos();state.pendingPhotos=pending.filter(p=>p.apartmentId===a.id).map(p=>({...p,isPendingCapture:true,duplicate:Boolean(p.duplicate)}));state.pendingCaptureCount=state.pendingPhotos.length;renderPhotoPreviews();updateApartmentSelectors();renderApartmentManager();renderDashboard();renderSettings();updateVerifyCalc();document.getElementById("currentMonthLabel").textContent="Период: "+localMonthStr()+" · "+(a.name||("Квартира "+a.number));}
   async function switchApartment(id){if(id===state.activeApartmentId)return;if((state.dirtyAdd||state.dirtySettings)&&!confirm("Есть несохранённые изменения. Переключить квартиру без сохранения?")){updateApartmentSelectors();return;}state.dirtyAdd=false;state.dirtySettings=false;clearAddForm(true);state.activeApartmentId=id;await loadApartmentData();showToast("Квартира переключена");}
   async function renderBackupFolderStatus(){const e=document.getElementById("backupFolderStatus");if(!e)return;const h=await Storage.getBackupDirectoryHandle().catch(()=>null);e.textContent=h?"Папка резервных копий выбрана":"Папка не выбрана";}
   async function chooseBackupFolder(){if(!window.showDirectoryPicker){showToast("Выбор папки не поддерживается этим браузером. Используй экспорт JSON.","error");return;}try{const h=await window.showDirectoryPicker({mode:"readwrite"});await Storage.setBackupDirectoryHandle(h);renderBackupFolderStatus();showToast("Папка выбрана");}catch(e){if(e.name!=="AbortError")showToast("Не удалось выбрать папку: "+e.message,"error");}}
@@ -2317,6 +318,13 @@ const App = (() => {
     });
 
     const dashboardStatus = document.getElementById('dashboardStatus');
+    const pendingNotice = document.getElementById('pendingCaptureNotice');
+    if (pendingNotice) {
+      const pendingCount = Number(state.pendingCaptureCount || 0);
+      pendingNotice.classList.toggle('hidden', pendingCount === 0);
+      document.getElementById('pendingCaptureTitle').textContent = `Ожидают обработки: ${pendingCount}`;
+      document.getElementById('pendingCaptureDescription').textContent = 'Фотографии уже сохранены на телефоне. Их можно обработать позже.';
+    }
     if (dashboardStatus) dashboardStatus.innerHTML = missingCount
       ? `<strong>${missingCount} из ${activeMeterTypes().length} счётчиков</strong> ещё без показаний за ${esc(currentMonth)}. Добавьте показания, когда будут готовы.`
       : `<strong>Все показания внесены</strong> за ${esc(currentMonth)}. Данные сохранены локально.`;
@@ -2381,6 +389,8 @@ const App = (() => {
         <button class="rotate-photo" data-idx="${idx}" title="Повернуть на 90°" aria-label="Повернуть фото">↻</button>
         <button class="remove-photo" data-idx="${idx}" aria-label="Убрать фото">×</button>
         <small>${esc(p.fileName)}</small>
+        ${p.isPendingCapture ? `<select class="input pending-meter-type" data-idx="${idx}" aria-label="Тип счётчика для фото"><option value="electricity">Электричество</option><option value="water">Вода</option><option value="gas">Газ</option></select>` : ''}
+        ${p.ocrResult && p.ocrResult.value !== null ? `<button class="btn btn-secondary btn-sm use-ocr-result" data-idx="${idx}">Использовать ${esc(p.ocrResult.value)}</button>` : `<small>${p.ocrStatus === 'failed' ? 'Не распознано — можно повторить позже' : p.ocrStatus === 'processing' ? 'Распознавание…' : 'Сохранено на устройстве'}</small>`}
       `;
       list.appendChild(div);
     });
@@ -2407,6 +417,7 @@ const App = (() => {
           delete p.ocrDataUrl;
           selectedOcrPhotoId=null; ocrBatchCompleted=false;
           p.hash = await Camera.computeHash(rotated);
+          if (p.isPendingCapture) await Storage.savePendingPhoto(p);
           state.dirtyAdd = true;
           updateDirtyBadges();
           renderPhotoPreviews();
@@ -2415,11 +426,36 @@ const App = (() => {
         }
       };
     });
-    list.querySelectorAll('.remove-photo').forEach((btn) => {
+    list.querySelectorAll('.pending-meter-type').forEach((select) => {
+      const p = state.pendingPhotos[Number(select.dataset.idx)];
+      if (p) select.value = p.meterType || 'electricity';
+      select.onchange = async () => {
+        if (!p || !p.isPendingCapture) return;
+        p.meterType = select.value; p.ocrStatus = 'pending'; p.ocrResult = null; p.ocrError = ''; p.nextRetryAt = null;
+        await Storage.savePendingPhoto(p); selectedOcrPhotoId = null; ocrBatchCompleted = false;
+        showToast('Тип счётчика для фото изменён');
+      };
+    });
+    list.querySelectorAll('.use-ocr-result').forEach((btn) => {
       btn.onclick = () => {
-        state.pendingPhotos.splice(Number(btn.dataset.idx), 1);
-        renderPhotoPreviews();
-        updateVerifyCalc();
+        const p = state.pendingPhotos[Number(btn.dataset.idx)];
+        if (!p || !p.ocrResult || p.ocrResult.value === null) return;
+        selectedOcrPhotoId = p.id; ocrBatchCompleted = true;
+        if (p.meterType) document.getElementById('addMeterType').value = p.meterType;
+        if (p.date) { document.getElementById('addDate').value = p.date; document.getElementById('addMonth').value = p.month || p.date.slice(0,7); }
+        document.getElementById('verifyValue').value = p.ocrResult.value;
+        state.dirtyAdd = true; updateDirtyBadges(); updateVerifyCalc();
+        showToast('Распознанное значение подставлено. Проверьте его.');
+      };
+    });
+    list.querySelectorAll('.remove-photo').forEach((btn) => {
+      btn.onclick = async () => {
+        const removed = state.pendingPhotos.splice(Number(btn.dataset.idx), 1)[0];
+        if (removed && removed.isPendingCapture) {
+          await Storage.deletePendingPhoto(removed.id);
+          state.pendingCaptureCount = Math.max(0, state.pendingCaptureCount - 1);
+        }
+        renderPhotoPreviews(); updateVerifyCalc(); renderDashboard();
       };
     });
     document.getElementById('btnRunOcr').disabled = state.pendingPhotos.length === 0;
@@ -2466,15 +502,23 @@ const App = (() => {
           fileName = aptPrefix+'-'+Camera.buildFileName(month, meterType, index);
         }
 
-        state.pendingPhotos.push({
-          id: Camera.uuid(),
-          dataUrl,
-          hash,
-          fileName,
+        const pendingPhoto = {
+          id: Camera.uuid(), dataUrl, hash, fileName,
           apartmentId: state.activeApartmentId,
           apartmentNumber: activeApartment()?.number || '',
+          meterType,
+          date: document.getElementById('addDate').value || localDateStr(),
+          month,
+          capturedAt: new Date().toISOString(),
+          ocrStatus: 'pending',
+          syncStatus: 'local',
+          isPendingCapture: true,
           duplicate
-        });
+        };
+        // Save locally before OCR or any network request.
+        await Storage.savePendingPhoto(pendingPhoto);
+        state.pendingPhotos.push(pendingPhoto);
+        state.pendingCaptureCount += 1;
       } catch (err) {
         failed += 1;
       }
@@ -2486,6 +530,7 @@ const App = (() => {
     }
     renderPhotoPreviews();
     updateVerifyCalc();
+    renderDashboard();
     if (failed > 0) showToast(`Не удалось обработать файлов: ${failed}`, 'error');
     if(smartCapturePending){smartCapturePending=false;if(state.pendingPhotos.length){if(state.settings.gasUrl&&state.settings.aiConsent)await runSmartOcr();else showToast('Фото добавлено. Для автоопределения настройте OCR или выберите тип вручную.');}else showToast('Не удалось обработать фото. Попробуйте ещё раз.','error');}
   }
@@ -2563,7 +608,6 @@ const App = (() => {
     if (!state.settings.gasUrl || !state.settings.aiConsent) { showToast('Для OCR откройте технические настройки подключения и разрешите отправку фото', 'error'); return; }
     const meterType = document.getElementById('addMeterType').value;
     const dateStr = document.getElementById('addDate').value;
-    const prev = Calculations.getPreviousReading(meterType, dateStr, state.readings, meterOf(meterType), state.editingId);
     const photos = state.pendingPhotos.slice(), results = [];
     selectedOcrPhotoId = null; ocrBatchCompleted = false;
     btn.disabled = true; box.classList.remove('hidden');
@@ -2571,10 +615,20 @@ const App = (() => {
       for (let i=0;i<photos.length;i++) {
         box.textContent = 'Распознавание фото ' + (i+1) + ' из ' + photos.length + '…';
         const p=photos[i];
+        const photoMeterType=p.meterType||meterType;
+        const photoDate=p.date||dateStr;
+        const photoReadings=state.allReadings.filter(r=>r.apartmentId===p.apartmentId&&r.meterType===photoMeterType);
+        const photoPrev=Calculations.getPreviousReading(photoMeterType,photoDate,photoReadings,meterOf(photoMeterType),state.editingId);
         try {
-          const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,meterType,state.settings,prev);
-          results.push({photoId:p.id,fileName:p.fileName,value:normalizeOcrValue(r&&r.value),confidence:Math.round(numOr0(r&&r.confidence)*100),error:null});
-        } catch(e) { results.push({photoId:p.id,fileName:p.fileName,value:null,confidence:0,error:(e&&e.message)||String(e)}); }
+          const r=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,photoMeterType,state.settings,photoPrev);
+          const value=normalizeOcrValue(r&&r.value), confidence=Math.round(numOr0(r&&r.confidence)*100);
+          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,date:photoDate,month:p.month,value,confidence,error:null});
+          if (p.isPendingCapture) { p.ocrStatus=value===null?'failed':'needs-review'; p.ocrResult={value,confidence}; p.ocrError=value===null?'Сервер не вернул числовое показание':''; p.nextRetryAt=value===null?Date.now()+60000:null; await Storage.savePendingPhoto(p); }
+        } catch(e) {
+          const error=(e&&e.message)||String(e);
+          results.push({photoId:p.id,fileName:p.fileName,meterType:photoMeterType,date:photoDate,month:p.month,value:null,confidence:0,error});
+          if (p.isPendingCapture) { p.ocrStatus='failed'; p.ocrError=error; p.retryCount=Number(p.retryCount||0)+1; p.nextRetryAt=Date.now()+Math.min(3600000,60000*Math.pow(2,Math.min(p.retryCount-1,6))); await Storage.savePendingPhoto(p); }
+        }
       }
       const valid=results.filter(x=>x.value!==null);
       if(!valid.length){box.textContent='Не удалось распознать ни одно фото. Введите показание вручную или попробуйте кадрировать снимок.';return;}
@@ -2588,14 +642,62 @@ const App = (() => {
           button.className='btn btn-secondary ocr-photo-result'+(x.photoId===selectedOcrPhotoId?' selected':'');
           button.disabled=x.value===null;
           button.innerHTML='<span>'+esc(x.fileName)+'<br><small>'+(x.value===null?'Нет результата':'Показание: '+esc(x.value)+' · '+x.confidence+'%')+(x.error?'<br>'+esc(x.error):'')+'</small></span><span>'+(x.photoId===selectedOcrPhotoId?'✓':'Выбрать')+'</span>';
-          button.onclick=()=>{selectedOcrPhotoId=x.photoId;document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
+          button.onclick=()=>{selectedOcrPhotoId=x.photoId;if(x.meterType)document.getElementById('addMeterType').value=x.meterType;if(x.date){document.getElementById('addDate').value=x.date;document.getElementById('addMonth').value=x.month||x.date.slice(0,7);}document.getElementById('verifyValue').value=x.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();};
           list.appendChild(button);
         });
       };
+      if(best.meterType)document.getElementById('addMeterType').value=best.meterType;
+      if(best.date){document.getElementById('addDate').value=best.date;document.getElementById('addMonth').value=best.month||best.date.slice(0,7);}
       document.getElementById('verifyValue').value=best.value;state.dirtyAdd=true;updateDirtyBadges();updateVerifyCalc();renderResults();
       showToast('Обработано фото: '+results.length+'. Проверьте выбранное показание.');
     } finally { btn.disabled=state.pendingPhotos.length===0; }
   }
+  let pendingOcrRunning = false;
+  async function retryPendingOcrQueue() {
+    if (pendingOcrRunning || !navigator.onLine || !state.settings.gasUrl || !state.settings.aiConsent) return;
+    pendingOcrRunning = true;
+    let processed = 0;
+    try {
+      const pending = await Storage.getPendingPhotos();
+      for (const photo of pending) {
+        if (!photo || !photo.dataUrl || photo.ocrStatus === 'needs-review') continue;
+        if (photo.ocrStatus === 'processing') photo.ocrStatus = 'pending';
+        if (photo.nextRetryAt && Number(photo.nextRetryAt) > Date.now()) continue;
+        const apt = state.apartments.find(a => a.id === photo.apartmentId);
+        const meterConfig = apt?.meters?.[photo.meterType] || Storage.DEFAULT_METERS[photo.meterType];
+        if (!meterConfig || !photo.meterType) continue;
+        const aptReadings = state.allReadings.filter(r => r.apartmentId === photo.apartmentId && r.meterType === photo.meterType);
+        const prev = Calculations.getPreviousReading(photo.meterType, photo.date || localDateStr(), aptReadings, meterConfig, null);
+        photo.ocrStatus = 'processing';
+        photo.retryCount = Number(photo.retryCount || 0) + 1;
+        photo.lastOcrAttemptAt = new Date().toISOString();
+        await Storage.savePendingPhoto(photo);
+        try {
+          const result = await Recognition.recognize(photo.ocrDataUrl || photo.dataUrl, photo.meterType, state.settings, prev);
+          const value = normalizeOcrValue(result && result.value);
+          photo.ocrResult = { value, confidence: Math.round(numOr0(result && result.confidence) * 100) };
+          photo.ocrStatus = value === null ? 'failed' : 'needs-review';
+          photo.ocrError = value === null ? 'Сервер не вернул числовое показание' : '';
+          photo.nextRetryAt = value === null ? Date.now() + Math.min(3600000, 60000 * Math.pow(2, Math.min(photo.retryCount - 1, 6))) : null;
+        } catch (err) {
+          photo.ocrStatus = 'failed';
+          photo.ocrError = (err && err.message) || String(err);
+          photo.nextRetryAt = Date.now() + Math.min(3600000, 60000 * Math.pow(2, Math.min(photo.retryCount - 1, 6)));
+        }
+        await Storage.savePendingPhoto(photo);
+        processed += 1;
+        if (!navigator.onLine) break;
+      }
+      const all = await Storage.getPendingPhotos();
+      state.pendingCaptureCount = all.filter(p => p.apartmentId === state.activeApartmentId).length;
+      state.pendingPhotos = all.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
+      renderPhotoPreviews(); renderDashboard();
+      if (processed && document.getElementById('view-dashboard')?.classList.contains('active')) {
+        showToast('Фотографии обработаны. Проверьте распознанные показания.');
+      }
+    } finally { pendingOcrRunning = false; }
+  }
+
   async function openLiveCamera() {
     const modal=document.getElementById('liveCameraModal'),video=document.getElementById('liveCameraVideo');
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showToast('Встроенная камера недоступна. Открываем системную камеру.','error');document.getElementById('inputCamera').click();return;}
@@ -2620,7 +722,7 @@ const App = (() => {
   function clearAddForm(keepDate = true) {
     state.editingId = null;
     state.dirtyAdd = false;
-    state.pendingPhotos = [];
+    state.pendingPhotos = state.pendingPhotos.filter(p => p && p.isPendingCapture);
     selectedOcrPhotoId = null;
     ocrBatchCompleted = false;
     document.getElementById('verifyValue').value = '';
@@ -2746,7 +848,12 @@ const App = (() => {
       const photoIds = [];
       for (const p of photosForReading) {
         p.apartmentId=state.activeApartmentId;p.apartmentNumber=activeApartment()?.number||'';
-        await Storage.savePhoto(p);
+        const photoToSave = { ...p }; delete photoToSave.isPendingCapture;
+        await Storage.savePhoto(photoToSave);
+        if (p.isPendingCapture) {
+          await Storage.deletePendingPhoto(p.id);
+          state.pendingCaptureCount = Math.max(0, state.pendingCaptureCount - 1);
+        }
         photoIds.push(p.id);
       }
 
@@ -2786,7 +893,14 @@ const App = (() => {
 
       await recalculateMeterChain(meterType);
       clearAddForm(true);
-      if (remainingPendingPhotos.length) { state.pendingPhotos=remainingPendingPhotos; renderPhotoPreviews(); }
+      if (remainingPendingPhotos.length) {
+        state.pendingPhotos=remainingPendingPhotos;
+        const nextPhoto=remainingPendingPhotos[0];
+        if(nextPhoto.meterType)document.getElementById('addMeterType').value=nextPhoto.meterType;
+        if(nextPhoto.date)document.getElementById('addDate').value=nextPhoto.date;
+        if(nextPhoto.month)document.getElementById('addMonth').value=nextPhoto.month;
+        renderPhotoPreviews();
+      }
       state.allReadings=await Storage.getAllReadings();state.readings=state.allReadings.filter(r=>r.apartmentId===state.activeApartmentId);
       renderDashboard();
       updateVerifyCalc();
@@ -3391,6 +1505,19 @@ const App = (() => {
     document.getElementById('btnChooseBackupFolder').onclick=chooseBackupFolder;
     document.getElementById('btnSaveBackupFolder').onclick=saveBackupToFolder;
     document.getElementById('btnQuickAdd').onclick = () => switchView('add');
+    document.getElementById('btnOpenPendingCaptures').onclick = async () => {
+      const allPending = await Storage.getPendingPhotos();
+      state.pendingPhotos = allPending.filter(p => p.apartmentId === state.activeApartmentId).map(p => ({ ...p, isPendingCapture: true, duplicate: Boolean(p.duplicate) }));
+      state.pendingCaptureCount = allPending.filter(p => p.apartmentId === state.activeApartmentId).length;
+      if (state.pendingPhotos.length) {
+        const first = state.pendingPhotos[0];
+        document.getElementById('addMeterType').value = first.meterType || 'electricity';
+        document.getElementById('addDate').value = first.date || localDateStr();
+        document.getElementById('addMonth').value = first.month || (first.date || localDateStr()).slice(0,7);
+      }
+      renderPhotoPreviews(); switchView('add', true);
+      showToast('Фотографии восстановлены из локальной очереди');
+    };
     document.getElementById('btnSmartCapture').onclick = () => { smartCapturePending=false; clearAddForm(true); switchView('add'); openLiveCamera(); };
     document.getElementById('btnOpenLiveCamera').onclick = openLiveCamera;
     document.getElementById('btnCloseLiveCamera').onclick = closeLiveCamera;
@@ -3492,7 +1619,7 @@ const App = (() => {
         c.getContext('2d').drawImage(img,sx,sy,Math.min(sw,img.naturalWidth-sx),Math.min(sh,img.naturalHeight-sy),0,0,c.width,c.height);
         p.ocrDataUrl=c.toDataURL('image/jpeg',.92);selectedOcrPhotoId=null;ocrBatchCompleted=false;
         cropMode=false;document.getElementById('cropSelection').classList.add('hidden');document.getElementById('btnModalSelectCrop').classList.remove('btn-success');document.getElementById('btnModalSelectCrop').textContent='▣ Цифры';document.getElementById('modalImgWrap').style.cursor='';
-        if(modalIsPending){state.dirtyAdd=true;updateDirtyBadges();renderPhotoPreviews();}
+        if(modalIsPending){if(p.isPendingCapture)await Storage.savePendingPhoto(p);state.dirtyAdd=true;updateDirtyBadges();renderPhotoPreviews();}
         else { await Storage.savePhoto(p); }
         closePhotoModal();
         showToast('Фрагмент сохранён для OCR. Оригинал фото не изменён.');
@@ -3507,7 +1634,7 @@ const App = (() => {
         delete p.ocrDataUrl;
         p.hash = await Camera.computeHash(rotated);
         modalRot = 0;
-        if (modalIsPending) { state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); }
+        if (modalIsPending) { if (p.isPendingCapture) await Storage.savePendingPhoto(p); state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); }
         else { await Storage.savePhoto(p); showToast('Поворот фото сохранён'); }
         renderPhotoModal();
       } catch (err) { showToast('Не удалось повернуть фото', 'error'); }
@@ -3545,7 +1672,7 @@ const App = (() => {
         p.hash = await Camera.computeHash(p.dataUrl);
         p.duplicate = false;
         resetModalZoom();
-        if (modalIsPending) { state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); showToast('Кадр сохранён'); }
+        if (modalIsPending) { if (p.isPendingCapture) await Storage.savePendingPhoto(p); state.dirtyAdd = true; updateDirtyBadges(); renderPhotoPreviews(); showToast('Кадр сохранён'); }
         else { await Storage.savePhoto(p); showToast('Кадр сохранён в базе'); }
         renderPhotoModal();
       } catch (err) { showToast('Не удалось сохранить кадр', 'error'); }
@@ -3606,8 +1733,9 @@ const App = (() => {
       } finally { input.value = ''; }
     };
 
-    window.addEventListener('online', () => Sync.processQueue(updateSyncBadge));
+    window.addEventListener('online', () => { Sync.processQueue(updateSyncBadge); retryPendingOcrQueue(); });
     window.addEventListener('offline', () => Sync.processQueue(updateSyncBadge));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) retryPendingOcrQueue(); });
   }
 
   async function init() {
@@ -3620,6 +1748,3 @@ const App = (() => {
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);
-</script>
-</body>
-</html>

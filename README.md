@@ -1,21 +1,24 @@
 # Meter Control
 
-**Текущая версия: v1.11.0**
+**Текущая версия: v2.0.0 (development)**
 
 Автономное веб-приложение для учёта показаний коммунальных счётчиков: газ, электричество и вода (единый тип «Вода»).
 
 ## Структура репозитория
 
-- `index.html` — вспомогательная стартовая страница исходников; production `index.html` формируется workflow из актуального приложения.
-- `src/current/Meter-Control.html` — актуальный исходник приложения.
-- `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш.
-- `releases/` — архив версий приложения.
+- `src/current/index.html` — HTML-разметка приложения.
+- `src/current/css/app.css` — стили интерфейса.
+- `src/current/js/` — отдельные JS-модули: Storage, Calculations, Camera, Recognition, Sync, Statistics, App и PWA.
+- `manifest.webmanifest`, `sw.js`, `icons/` — установка PWA и офлайн-кеш всех файлов приложения.
+- `releases/` — архив проверенных версий приложения.
 - `backend/GoogleAppsScript.gs` — backend для Google Sheets, Drive и OCR.
-- `docs/` — архитектура, настройка и описание реализации; [профили счётчиков v1.7.0](docs/METER-PROFILES.md).
+- `docs/` — архитектура, ТЗ и описание реализации; [архитектура исходников](docs/ARCHITECTURE.md), [ТЗ v2.0](docs/V2.0-SPEC.md), [профили счётчиков v1.7.0](docs/METER-PROFILES.md).
+
+Production PWA собирается GitHub Actions в `dist/` из структурированных исходников. Для использования на телефоне достаточно постоянной ссылки GitHub Pages — пересылать единый HTML-файл через Telegram больше не нужно.
 
 ## Архив версий
 
-Все HTML-файлы ниже проверены по встроенному номеру версии. Текущий исходник v1.10.1 находится в `src/current/`.
+Все HTML-файлы ниже — архивные версии. Текущий исходник v2.0.0 (development) находится в `src/current/` и разделён на HTML, CSS и JavaScript-модули.
 
 | Версия | Файл |
 |---|---|
@@ -38,9 +41,9 @@
 | v1.9.0 | [Открыть](releases/v1.9.0/Meter-Control-v1.9.0.html) |
 | v1.10.0 | [Открыть](releases/v1.10.0/Meter-Control-v1.10.0.html) |
 | v1.10.1 | [Открыть](releases/v1.10.1/Meter-Control-v1.10.1.html) |
-| v1.11.0 | [Открыть](releases/v1.11.0/Meter-Control-v1.11.0.html) |
+| v2.0.0 (development) | [Открыть](releases/v2.0.0 (development)/Meter-Control-v2.0.0 (development).html) |
 
-## v1.11.0 — точное OCR-кадрирование на увеличенном фото
+## v2.0.0 (development) — точное OCR-кадрирование на увеличенном фото
 - Включение режима «Цифры» больше не сбрасывает масштаб, смещение и поворот.
 - Рамка и маркеры выделения усилены для сенсорного управления.
 - OCR-фрагмент сохраняется вместе с уже сохранённой фотографией и показывается при повторном открытии.

@@ -1,0 +1,188 @@
+/* Meter Control v2 — user-facing application layer.
+ * Uses the existing IndexedDB repository so v1.11 data remains available.
+ */
+(function () {
+  'use strict';
+  const TYPES = ['electricity', 'water', 'gas'];
+  const ICONS = { electricity: '⚡', water: '💧', gas: '🔥' };
+  const TITLES = { electricity: 'Электричество', water: 'Вода', gas: 'Газ' };
+  const state = { apartments: [], apartmentId: null, meters: {}, tariffs: [], readings: [], pending: [], settings: {}, view: 'home', editId: null, selectedType: 'electricity', month: monthNow(), queueBusy: false };
+  const $ = (id) => document.getElementById(id);
+  function monthNow(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+  function dateNow() { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function uid(prefix) { return (prefix || 'id')+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function n(v) { const x = Number(v); return Number.isFinite(x) ? x : 0; }
+  function fmt(v) { return new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n(v)); }
+  function money(v) { return new Intl.NumberFormat('uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n(v))+' '+(state.settings.currency || '₴'); }
+  function apt() { return state.apartments.find(a => a.id === state.apartmentId) || state.apartments.find(a => !a.archivedAt) || state.apartments[0]; }
+  function meter(type) { return state.meters[type] || Storage.DEFAULT_METERS[type] || {name:TITLES[type],unit:type==='electricity'?'кВт·ч':'м³',initialReading:0,tariff:0}; }
+  function activeTypes() { const a=apt(); return (a && Array.isArray(a.meterTypes) ? a.meterTypes : TYPES).filter(t=>TYPES.includes(t)); }
+  function notify(msg, bad) { const el=$('mc2-toast'); if(!el)return; el.textContent=msg; el.className='mc2-toast show'+(bad?' bad':''); clearTimeout(notify.timer); notify.timer=setTimeout(()=>el.className='mc2-toast',3200); }
+  function latest(type) { return state.readings.filter(r=>r.meterType===type).sort((a,b)=>String(b.date).localeCompare(String(a.date)) || String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0] || null; }
+  function ordered(type) { return state.readings.filter(r=>r.meterType===type).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.createdAt||'').localeCompare(String(b.createdAt||''))); }
+  function tariffAt(type,date) { return Calculations.getTariffForDate(type,date,state.meters,state.tariffs); }
+  function exactMonth(type,month) {
+    const start=month+'-01'; const parts=month.split('-').map(Number); const endDate=new Date(parts[0],parts[1],1); const end=endDate.getFullYear()+'-'+String(endDate.getMonth()+1).padStart(2,'0')+'-01';
+    const rows=ordered(type); const a=rows.filter(r=>r.date===start).slice(-1)[0]; const b=rows.filter(r=>r.date===end).slice(-1)[0];
+    if(!a||!b||b.date<=a.date) return null;
+    if(rows.some(r=>r.date>start&&r.date<=end&&r.isMeterReplaced)) return null;
+    const consumption=n(b.currentValue)-n(a.currentValue); if(consumption<0)return null;
+    const tariffChanged=(state.tariffs||[]).some(t=>t.meterType===type&&t.startDate>start&&t.startDate<=end);
+    const t1=tariffAt(type,start),t2=tariffAt(type,end);
+    if(tariffChanged||!Number.isFinite(t1)||t1<=0||t1!==t2)return {consumption,cost:null,reason:'Тариф менялся или не задан'};
+    return {consumption,cost:consumption*t1,reason:''};
+  }
+  async function reload() {
+    state.apartments=await Storage.getApartments();
+    if(!state.apartments.length) {
+      const meters=await Storage.getMeters(), tariffs=await Storage.getTariffHistory();
+      const id=uid('apt'); state.apartments=[{id,number:'Основная',name:'Основная квартира',meterTypes:TYPES.slice(),meters,tariffHistory:tariffs,createdAt:new Date().toISOString()}];
+      await Storage.saveApartments(state.apartments);
+      const old=await Storage.getAllReadings(); for(const r of old){if(!r.apartmentId){r.apartmentId=id;await Storage.saveReading(r);}}
+    }
+    const active=await Storage.getActiveApartmentId();
+    state.apartmentId=state.apartments.some(a=>a.id===active&&!a.archivedAt)?active:(state.apartments.find(a=>!a.archivedAt)||state.apartments[0]).id;
+    await Storage.setActiveApartmentId(state.apartmentId);
+    const a=apt(); state.meters=a.meters || await Storage.getMeters(); state.tariffs=a.tariffHistory || await Storage.getTariffHistory();
+    state.settings=await Storage.getSettings();
+    state.readings=(await Storage.getAllReadings()).filter(r=>r.apartmentId===state.apartmentId);
+    state.pending=(await Storage.getPendingPhotos()).filter(p=>p.apartmentId===state.apartmentId);
+  }
+  async function persistApartment() { const a=apt(); if(!a)return; a.meters=state.meters; a.tariffHistory=state.tariffs; await Storage.saveApartments(state.apartments); }
+  function root() {
+    if($('mc2-root'))return;
+    const el=document.createElement('div'); el.id='mc2-root';
+    el.innerHTML='<header class="mc2-header"><div><div class="mc2-brand">Meter Control <span>v2.0</span></div><div class="mc2-sub" id="mc2-apartment-label"></div></div><select id="mc2-apartment" aria-label="Квартира"></select></header><main id="mc2-main"></main><nav class="mc2-nav"><button data-view="home" class="active"><b>⌂</b><span>Главная</span></button><button data-view="history"><b>▤</b><span>История</span></button><button data-view="settings"><b>⚙</b><span>Настройки</span></button></nav><div id="mc2-toast" class="mc2-toast" role="status"></div><input id="mc2-camera" type="file" accept="image/*" capture="environment" multiple hidden><input id="mc2-gallery" type="file" accept="image/*" multiple hidden>';
+    document.body.appendChild(el);
+    const legacy=document.querySelector('.app-shell'); if(legacy)legacy.classList.add('mc2-legacy-hidden');
+  }
+  function navigate(view) { state.view=view; render(); document.querySelectorAll('.mc2-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view)); window.scrollTo(0,0); }
+  function render() {
+    const a=apt(); $('mc2-apartment-label').textContent=a ? (a.name || ('Квартира '+a.number)) : '';
+    const sel=$('mc2-apartment'); sel.innerHTML=state.apartments.filter(x=>!x.archivedAt).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.number||x.name)+'</option>').join(''); sel.value=state.apartmentId; sel.hidden=state.apartments.filter(x=>!x.archivedAt).length<2;
+    if(state.view==='home') renderHome(); else if(state.view==='history') renderHistory(); else if(state.view==='settings') renderSettings(); else if(state.view==='add') renderAdd(); else if(state.view==='queue') renderQueue(); else if(state.view==='detail') renderDetail(); 
+  }
+  function renderHome() {
+    const month=state.month, results=activeTypes().map(t=>({type:t,calc:exactMonth(t,month)}));
+    const total=results.reduce((s,x)=>s+(x.calc&&x.calc.cost!==null?x.calc.cost:0),0);
+    const allCostsKnown=results.length>0&&results.every(x=>x.calc&&x.calc.cost!==null);
+    $('mc2-main').innerHTML='<section class="mc2-month"><div class="mc2-kicker">ФАКТИЧЕСКИЕ ДАННЫЕ · '+esc(month)+'</div><div class="mc2-total">'+(allCostsKnown?money(total):'Недостаточно данных')+'</div><div class="mc2-sub">'+(allCostsKnown?'Общая стоимость за месяц':'Стоимость не рассчитана полностью: нужны точные граничные показания и действующий тариф')+'</div><div class="mc2-resource">'+results.map(x=>'<span>'+ICONS[x.type]+' '+TITLES[x.type]+': '+(x.calc?fmt(x.calc.consumption)+' '+meter(x.type).unit:'Недостаточно данных')+'</span>').join('')+'</div></section>'+(state.pending.length?'<button class="mc2-queue-banner" data-action="queue">📷 '+state.pending.length+' фото ожидают обработки <b>Открыть →</b></button>':'')+'<div class="mc2-section-head"><h2>Мои счётчики</h2><span>'+esc(aName())+'</span></div><div class="mc2-cards">'+activeTypes().map(t=>homeCard(t)).join('')+'</div>';
+  }
+  function aName(){const a=apt();return a?(a.name||'Квартира '+a.number):'';}
+  function homeCard(type) {
+    const m=meter(type), last=latest(type), month=exactMonth(type,state.month);
+    const cost=month&&month.cost!==null?money(month.cost):(month?'Тариф не определён':'Недостаточно данных');
+    return '<article class="mc2-meter"><div class="mc2-meter-top"><span>'+ICONS[type]+' '+esc(m.name||TITLES[type])+'</span><small>'+esc(m.unit)+'</small></div><div class="mc2-reading">'+(last?fmt(last.currentValue):fmt(m.initialReading))+'</div><div class="mc2-muted">'+(last?'Последнее показание · '+esc(last.date):'Показаний пока нет')+'</div><div class="mc2-facts"><span>Расход за месяц</span><strong>'+(month?fmt(month.consumption)+' '+esc(m.unit):'Недостаточно данных')+'</strong><span>Стоимость</span><strong>'+esc(cost)+'</strong></div><button class="mc2-primary" data-add="'+type+'">＋ Внести показание</button></article>';
+  }
+  function renderAdd() {
+    const editing=state.editId?state.readings.find(r=>r.id===state.editId):null;
+    const type=editing?editing.meterType:state.selectedType, m=meter(type), last=latest(type);
+    $('mc2-main').innerHTML='<button class="mc2-back" data-action="home">← Главная</button><h2>'+(editing?'Изменить показание':'Новое показание')+'</h2><div class="mc2-photo-panel"><div class="mc2-photo-title">Сначала фото счётчика</div><div class="mc2-photo-actions"><button data-action="camera">📷 Камера</button><button data-action="gallery">🖼 Галерея</button></div><p>Фото сохранится на устройстве сразу. Можно продолжить без интернета.</p><button class="mc2-link" data-action="queue">Очередь фотографий ('+state.pending.length+')</button></div><form id="mc2-reading-form" class="mc2-form"><label>Счётчик<select name="type">'+activeTypes().map(t=>'<option value="'+t+'" '+(t===type?'selected':'')+'>'+TITLES[t]+'</option>').join('')+'</select></label><label>Дата показания<input name="date" type="date" value="'+esc(editing?editing.date:dateNow())+'" required></label><label>Показание<input name="value" type="number" min="0" step="0.001" inputmode="decimal" placeholder="Введите цифры" value="'+(editing?esc(editing.currentValue):'')+'" required></label><div class="mc2-prev">Предыдущее показание: <b>'+fmt(last?last.currentValue:m.initialReading)+'</b> '+esc(m.unit)+'</div><div class="mc2-form-actions"><button class="mc2-primary" type="submit">Сохранить показание</button><button type="button" class="mc2-secondary" data-action="home">Отмена</button></div></form>';
+    $('mc2-reading-form').addEventListener('change',e=>{if(e.target.name==='type'){state.selectedType=e.target.value;renderAdd();}});
+    $('mc2-reading-form').addEventListener('submit',saveReading);
+  }
+  async function recalculateChain(type) {
+    let previous=n(meter(type).initialReading);
+    for(const r of ordered(type)) {
+      const tariff=tariffAt(type,r.date);
+      const consumption=r.isMeterReplaced?n(r.currentValue):n(r.currentValue)-previous;
+      r.previousValue=previous;
+      r.tariff=tariff;
+      r.consumption=consumption;
+      r.cost=tariff>0?consumption*tariff:null;
+      r.updatedAt=new Date().toISOString();
+      await Storage.saveReading(r);
+      previous=n(r.currentValue);
+    }
+  }
+  async function saveReading(e) {
+    e.preventDefault(); const form=e.currentTarget, type=form.type.value, date=form.date.value, raw=form.value.value, value=Number(raw);
+    if(raw.trim()===''||!Number.isFinite(value)||value<0){notify('Проверь показание',true);return;}
+    const rows=ordered(type), previous=rows.filter(r=>r.id!==state.editId&&r.date<=date).slice(-1)[0], prev=previous? n(previous.currentValue):n(meter(type).initialReading);
+    if(value<prev){notify('Новое показание меньше предыдущего. Для замены счётчика нужен отдельный сценарий.',true);return;}
+    const tariff=tariffAt(type,date), consumption=value-prev, now=new Date().toISOString();
+    const old=state.editId?state.readings.find(r=>r.id===state.editId):null;
+    const reading={...(old||{}),id:old?old.id:uid('reading'),apartmentId:state.apartmentId,apartmentNumber:apt().number,meterType:type,date,month:date.slice(0,7),currentValue:value,previousValue:prev,consumption,tariff,cost:tariff>0?consumption*tariff:null,createdAt:old?old.createdAt:now,updatedAt:now,source:'manual',syncStatus:'local'};
+    const photos=state.pending.filter(p=>!p.meterType||p.meterType===type);
+    const photoIds=[];
+    for(const p of photos){const id=uid('photo');await Storage.savePhoto({id,dataUrl:p.dataUrl,ocrDataUrl:p.ocrDataUrl||null,fileName:p.fileName||'meter-photo',createdAt:p.capturedAt||now,meterType:type,date});photoIds.push(id);await Storage.deletePendingPhoto(p.id);}
+    if(photoIds.length)reading.photoIds=photoIds;
+    await Storage.saveReading(reading);
+    await recalculateChain(type);
+    state.editId=null; await reload(); notify('Показание сохранено'); navigate('home');
+  }
+  function renderHistory() {
+    const types=['all'].concat(activeTypes()); const list=state.readings.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    $('mc2-main').innerHTML='<h2>История показаний</h2><div class="mc2-filter"><select id="mc2-history-type">'+types.map(t=>'<option value="'+t+'">'+(t==='all'?'Все счётчики':TITLES[t])+'</option>').join('')+'</select><input id="mc2-history-month" type="month" value="'+esc(state.month)+'"></div><div class="mc2-history-list" id="mc2-history-list"></div>';
+    const paint=()=>{const type=$('mc2-history-type').value,month=$('mc2-history-month').value;const rows=list.filter(r=>(type==='all'||r.meterType===type)&&(!month||r.month===month));$('mc2-history-list').innerHTML=rows.length?rows.map(r=>'<button class="mc2-history-row" data-detail="'+esc(r.id)+'"><span><b>'+ICONS[r.meterType]+' '+TITLES[r.meterType]+'</b><small>'+esc(r.date)+'</small></span><span><b>'+fmt(r.currentValue)+'</b><small>Расход '+fmt(r.consumption)+' '+esc(meter(r.meterType).unit)+'</small></span><span>›</span></button>').join(''):'<div class="mc2-empty">За этот период записей нет.</div>';};
+    $('mc2-history-type').onchange=paint;$('mc2-history-month').onchange=paint;paint();
+  }
+  function renderDetail() {
+    const r=state.readings.find(x=>x.id===state.editId); if(!r){navigate('history');return;}
+    const m=meter(r.meterType), ids=Array.isArray(r.photoIds)?r.photoIds:(r.photoId?[r.photoId]:[]);
+    $('mc2-main').innerHTML='<button class="mc2-back" data-action="history">← История</button><h2>'+ICONS[r.meterType]+' '+TITLES[r.meterType]+'</h2><article class="mc2-detail"><div><small>Дата</small><b>'+esc(r.date)+'</b></div><div><small>Показание</small><b>'+fmt(r.currentValue)+' '+esc(m.unit)+'</b></div><div><small>Предыдущее</small><b>'+fmt(r.previousValue)+'</b></div><div><small>Расход между показаниями</small><b>'+fmt(r.consumption)+' '+esc(m.unit)+'</b></div><div><small>Тариф</small><b>'+(n(r.tariff)>0?money(r.tariff):'Не задан')+'</b></div><div><small>Стоимость</small><b>'+(r.cost==null?'Не рассчитана':money(r.cost))+'</b></div></article><div class="mc2-detail-actions"><button class="mc2-primary" data-action="edit-reading" data-id="'+esc(r.id)+'">Редактировать</button><button class="mc2-secondary" data-action="photos" data-id="'+esc(r.id)+'">Фото ('+ids.length+')</button><button class="mc2-danger" data-action="delete-reading" data-id="'+esc(r.id)+'">Удалить</button></div><div id="mc2-photo-view"></div>';
+  }
+  async function renderPhotos(id) {const r=state.readings.find(x=>x.id===id),box=$('mc2-photo-view');if(!r||!box)return;const ids=Array.isArray(r.photoIds)?r.photoIds:(r.photoId?[r.photoId]:[]);const photos=[];for(const pid of ids){const p=await Storage.getPhoto(pid);if(p)photos.push(p);}box.innerHTML=photos.map(p=>'<img class="mc2-history-photo" src="'+p.dataUrl+'" alt="Фото счётчика">').join('')||'<p class="mc2-muted">Фото не прикреплены.</p>';}
+  function renderQueue() {
+    $('mc2-main').innerHTML='<button class="mc2-back" data-action="home">← Главная</button><h2>Фотографии</h2><p class="mc2-muted">Снимки уже сохранены на этом устройстве. Ошибка распознавания не удаляет фото.</p><div class="mc2-queue-list">'+(state.pending.length?state.pending.map(p=>'<article class="mc2-queue-item"><img src="'+p.dataUrl+'" alt="Ожидающее фото"><div><b>'+esc(p.fileName||'Фото счётчика')+'</b><small>'+esc(p.date||'Дата не указана')+' · '+esc(p.ocrStatus||'Ожидает')+'</small><label>Тип счётчика<select data-pending-type="'+esc(p.id)+'">'+activeTypes().map(t=>'<option value="'+t+'" '+(p.meterType===t?'selected':'')+'>'+TITLES[t]+'</option>').join('')+'</select></label>'+(p.ocrError?'<small class="mc2-error">'+esc(p.ocrError)+'</small>':'')+(p.ocrResult&&p.ocrResult.value!=null?'<button data-use-ocr="'+esc(p.id)+'" class="mc2-link">Использовать '+esc(p.ocrResult.value)+'</button>':'<button data-retry-ocr="'+esc(p.id)+'" class="mc2-link">Повторить распознавание</button>')+'<button data-remove-pending="'+esc(p.id)+'" class="mc2-link mc2-error">Удалить фото</button></div></article>').join(''):'<div class="mc2-empty">Очередь пуста. Фото, снятые без интернета, появятся здесь.</div>')+'</div>';
+    $('mc2-main').querySelectorAll('[data-pending-type]').forEach(el=>el.onchange=async()=>{const p=state.pending.find(x=>x.id===el.dataset.pendingType);if(p){p.meterType=el.value;p.ocrStatus='pending';p.ocrResult=null;await Storage.savePendingPhoto(p);}});
+  }
+  async function retryOcr(id) {
+    const p=state.pending.find(x=>x.id===id); if(!p)return;
+    if(!navigator.onLine){notify('Для OCR нужно подключение к интернету',true);return;}
+    if(!state.settings.gasUrl||!state.settings.aiConsent){notify('OCR не настроен. Фото сохранено — можно ввести показание вручную.',true);return;}
+    p.ocrStatus='processing';await Storage.savePendingPhoto(p);renderQueue();
+    try {const rows=state.readings.filter(r=>r.meterType===p.meterType).sort((a,b)=>String(b.date).localeCompare(String(a.date)));const prev=rows[0]?rows[0].currentValue:meter(p.meterType).initialReading;const result=await Recognition.recognize(p.ocrDataUrl||p.dataUrl,p.meterType,state.settings,prev);const value=Number(String(result.value||'').replace(',','.'));p.ocrResult={value:Number.isFinite(value)?value:null,confidence:result.confidence};p.ocrStatus=Number.isFinite(value)?'needs-review':'failed';p.ocrError=Number.isFinite(value)?'':'Не удалось получить число';}catch(e){p.ocrStatus='failed';p.ocrError=e.message||String(e);}await Storage.savePendingPhoto(p);await reload();renderQueue();
+  }
+  function useOcr(id) {const p=state.pending.find(x=>x.id===id);if(!p||!p.ocrResult||p.ocrResult.value==null)return;state.selectedType=p.meterType;state.editId=null;state._ocrValue=p.ocrResult.value;navigate('add');const f=$('mc2-reading-form');if(f){f.type.value=p.meterType;f.date.value=p.date||dateNow();f.value.value=p.ocrResult.value;}}
+  function renderSettings() {
+    $('mc2-main').innerHTML='<h2>Настройки</h2><section class="mc2-settings-card"><h3>Счётчики и тарифы</h3>'+activeTypes().map(t=>'<div class="mc2-setting-meter"><b>'+ICONS[t]+' '+TITLES[t]+'</b><label>Начальное показание<input type="number" step="0.001" min="0" data-initial="'+t+'" value="'+esc(meter(t).initialReading)+'"></label><label>Текущий тариф ('+esc(state.settings.currency||'₴')+')<input type="number" step="0.01" min="0" data-tariff="'+t+'" value="'+esc(meter(t).tariff)+'"></label></div>').join('')+'<button class="mc2-primary" data-action="save-meter-settings">Сохранить настройки счётчиков</button></section><section class="mc2-settings-card"><h3>История тарифов</h3><label>Счётчик<select id="mc2-tariff-type">'+activeTypes().map(t=>'<option value="'+t+'">'+TITLES[t]+'</option>').join('')+'</select></label><label>Новый тариф<input id="mc2-tariff-value" type="number" min="0" step="0.01"></label><label>Действует с<input id="mc2-tariff-date" type="date" value="'+dateNow()+'"></label><button class="mc2-secondary" data-action="add-tariff">Добавить тариф</button><div class="mc2-tariffs">'+state.tariffs.slice().sort((a,b)=>String(b.startDate).localeCompare(String(a.startDate))).map(t=>'<div>'+TITLES[t.meterType]+' · с '+esc(t.startDate)+' · '+esc(t.tariff)+' <span>('+esc(state.settings.currency||'₴')+')</span></div>').join('')+'</div></section><section class="mc2-settings-card"><h3>Резервная копия</h3><p>Обычная копия содержит показания и настройки. Полная — также фотографии и очередь.</p><button class="mc2-secondary" data-action="backup">Скачать резервную копию</button><label class="mc2-file-label">Восстановить из JSON<input id="mc2-restore" type="file" accept="application/json,.json"></label></section><section class="mc2-settings-card"><h3>Дополнительно</h3><p>Локальные данные хранятся на этом устройстве. Очистка данных сайта или браузера может удалить их. Регулярно сохраняйте резервную копию.</p><details><summary>Технические настройки OCR и синхронизации</summary><label>Google Apps Script URL<input id="mc2-gas-url" type="url" value="'+esc(state.settings.gasUrl||'')+'"></label><label><input id="mc2-ai-consent" type="checkbox" '+(state.settings.aiConsent?'checked':'')+'> Разрешить отправку фото на OCR-сервер</label><button class="mc2-secondary" data-action="save-advanced">Сохранить</button></details></section>';
+    $('mc2-restore').onchange=restoreBackup;
+  }
+  async function saveMeterSettings() {
+    for(const t of activeTypes()){const init=$('mc2-main').querySelector('[data-initial="'+t+'"]'),tar=$('mc2-main').querySelector('[data-tariff="'+t+'"]');const iv=Number(init.value),tv=Number(tar.value);if(!Number.isFinite(iv)||iv<0||!Number.isFinite(tv)||tv<0){notify('Проверь значения тарифов и показаний',true);return;}state.meters[t]={...meter(t),initialReading:iv,tariff:tv};}
+    await persistApartment();notify('Настройки сохранены');await reload();renderSettings();
+  }
+  async function addTariff() {const type=$('mc2-tariff-type').value,date=$('mc2-tariff-date').value,value=Number($('mc2-tariff-value').value);if(!date||!Number.isFinite(value)||value<0){notify('Проверь тариф и дату',true);return;}if(state.tariffs.some(t=>t.meterType===type&&t.startDate===date)){notify('На эту дату тариф уже задан',true);return;}state.tariffs.push({id:uid('tariff'),meterType:type,startDate:date,tariff:value,endDate:''});state.tariffs.sort((a,b)=>String(a.startDate).localeCompare(String(b.startDate)));await persistApartment();notify('Тариф добавлен');await reload();renderSettings();}
+  async function backup() {const data=await Storage.exportAll();const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='meter-control-full-backup-'+dateNow()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);notify('Резервная копия подготовлена');}
+  async function restoreBackup(e) {const file=e.target.files&&e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());const preview=await Storage.inspectBackup(data);if(!confirm('В резервной копии: '+preview.newCount+' новых записей, '+preview.updateCount+' существующих для обновления, '+preview.photosCount+' фото. Перед восстановлением скачайте текущую копию. Продолжить?'))return;await backup();await Storage.importAll(data);await reload();notify('Резервная копия восстановлена');navigate('home');}catch(err){notify('Не удалось восстановить: '+(err.message||err),true);}finally{e.target.value='';}}
+  async function deleteReading(id) {const r=state.readings.find(x=>x.id===id);if(!r||!confirm('Удалить показание?'))return;await Storage.deleteReadingCascade(r);await reload();notify('Запись удалена');navigate('history');}
+  async function editReading(id) {state.editId=id;const r=state.readings.find(x=>x.id===id);state.selectedType=r?r.meterType:'electricity';navigate('add');}
+  async function handleFiles(files) {
+    for(const file of Array.from(files||[])){if(!file.type.startsWith('image/'))continue;const dataUrl=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(file);});const p={id:uid('pending'),apartmentId:state.apartmentId,meterType:state.selectedType,date:dateNow(),month:monthNow(),capturedAt:new Date().toISOString(),fileName:file.name||'meter-photo',dataUrl,ocrDataUrl:null,ocrStatus:'pending',ocrResult:null,ocrError:'',retryCount:0};p.hash=await Camera.computeHash(dataUrl);await Storage.savePendingPhoto(p);}
+    await reload();notify('Фото сохранено на устройстве');navigate('queue');
+  }
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
+    if(!b)return;
+    if(b.dataset.view){navigate(b.dataset.view);return;}
+    if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;navigate('add');return;}
+    if(b.dataset.detail){state.editId=b.dataset.detail;navigate('detail');return;}
+    if(b.dataset.useOcr){useOcr(b.dataset.useOcr);return;}
+    if(b.dataset.retryOcr){await retryOcr(b.dataset.retryOcr);return;}
+    if(b.dataset.removePending){const p=state.pending.find(x=>x.id===b.dataset.removePending);if(p&&confirm('Удалить это фото из очереди?')){await Storage.deletePendingPhoto(p.id);await reload();renderQueue();}return;}
+    if(b.dataset.editReading){await editReading(b.dataset.editReading);return;}
+    if(b.dataset.deleteReading){await deleteReading(b.dataset.deleteReading);return;}
+    if(b.dataset.photos){await renderPhotos(b.dataset.photos);return;}
+    const action=b.dataset.action;
+    if(action==='home'||action==='history'){state.editId=null;navigate(action==='home'?'home':'history');}
+    else if(action==='queue')navigate('queue');
+    else if(action==='camera')$('mc2-camera').click();
+    else if(action==='gallery')$('mc2-gallery').click();
+    else if(action==='save-meter-settings')await saveMeterSettings();
+    else if(action==='add-tariff')await addTariff();
+    else if(action==='backup')await backup();
+    else if(action==='edit-reading')await editReading(b.dataset.id);
+    else if(action==='delete-reading')await deleteReading(b.dataset.id);
+    else if(action==='photos')await renderPhotos(b.dataset.id);
+    else if(action==='save-advanced'){state.settings.gasUrl=$('mc2-gas-url').value.trim();state.settings.aiConsent=$('mc2-ai-consent').checked;await Storage.saveSettings(state.settings);notify('Настройки сохранены');}
+  });
+  $('mc2-apartment')?.addEventListener('change',async e=>{state.apartmentId=e.target.value;await Storage.setActiveApartmentId(state.apartmentId);state.editId=null;await reload();render();});
+  document.addEventListener('change',e=>{if(e.target.id==='mc2-camera'||e.target.id==='mc2-gallery'){handleFiles(e.target.files).catch(err=>notify(err.message||String(err),true));e.target.value='';}});
+  async function init() {
+    try { await Storage.openDB(); await reload(); root(); render(); }
+    catch(e){console.error('Meter Control v2 init failed',e);const box=document.createElement('div');box.className='mc2-fatal';box.textContent='Не удалось открыть локальную базу: '+(e.message||e);document.body.appendChild(box);}
+  }
+  document.addEventListener('DOMContentLoaded',init);
+})();

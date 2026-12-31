@@ -53,7 +53,9 @@ jobs:
 
           root = Path(".")
           dist = root / "dist"
-          source = root / "src/current/Meter-Control.html"
+          source = root / "src/current/index.html"
+          css_source = root / "src/current/css"
+          js_source = root / "src/current/js"
           version_file = root / "version.json"
           sw_source = root / "sw.js"
 
@@ -63,6 +65,13 @@ jobs:
               raise SystemExit("ERROR: version.json is missing")
           if not sw_source.is_file():
               raise SystemExit("ERROR: sw.js is missing")
+          if not css_source.is_dir() or not js_source.is_dir():
+              raise SystemExit("ERROR: structured CSS/JS source directories are missing")
+          if not (css_source / "app.css").is_file():
+              raise SystemExit("ERROR: css/app.css is missing")
+          for required_js in ["storage.js", "calculations.js", "camera.js", "recognition.js", "sync.js", "statistics.js", "app.js", "pwa.js", "v2-app.js"]:
+              if not (js_source / required_js).is_file():
+                  raise SystemExit("ERROR: js/" + required_js + " is missing")
 
           metadata = json.loads(version_file.read_text(encoding="utf-8"))
           version = str(metadata.get("version", "")).strip()
@@ -70,11 +79,13 @@ jobs:
               raise SystemExit("ERROR: version.json must contain a semantic version (x.y.z)")
 
           html = source.read_text(encoding="utf-8")
-          match = re.search(r"const\s+APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", html)
+          js_sources = {p.name: p.read_text(encoding="utf-8") for p in js_source.glob("*.js")}
+          combined_source = html + "\n" + "\n".join(js_sources.values())
+          match = re.search(r"const\s+APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", combined_source)
           if not match:
-              raise SystemExit("ERROR: APP_VERSION constant not found in application HTML")
+              raise SystemExit("ERROR: APP_VERSION constant not found in structured application source")
           if match.group(1) != version:
-              raise SystemExit(f"ERROR: version mismatch: HTML={match.group(1)}, version.json={version}")
+              raise SystemExit(f"ERROR: version mismatch: JS={match.group(1)}, version.json={version}")
 
           title_match = re.search(r"<title>Meter Control v([^<]+)</title>", html, re.IGNORECASE)
           if not title_match or title_match.group(1).strip() != version:
@@ -83,9 +94,10 @@ jobs:
           badge_match = re.search(r'<span id="app-version">([^<]*)</span>', html)
           if not badge_match:
               raise SystemExit("ERROR: visible application version badge is missing")
-          if "document.getElementById('app-version').textContent = Storage.APP_VERSION;" not in html:
+          if "document.getElementById('app-version').textContent = Storage.APP_VERSION;" not in combined_source:
               raise SystemExit("ERROR: visible application version is not bound to Storage.APP_VERSION")
 
+          pwa_js = js_sources.get("pwa.js", "")
           replacements = {
               "../../manifest.webmanifest": "./manifest.webmanifest",
               "../../icons/meter-control.svg": "./icons/meter-control.svg",
@@ -93,20 +105,23 @@ jobs:
                   "navigator.serviceWorker.register('./sw.js', { scope: './' })",
           }
           for old, new in replacements.items():
-              if old not in html:
-                  raise SystemExit("ERROR: expected nested PWA path not found: " + old)
-              html = html.replace(old, new)
+              if old not in pwa_js:
+                  raise SystemExit("ERROR: expected nested PWA path not found in js/pwa.js: " + old)
+              pwa_js = pwa_js.replace(old, new)
+          js_sources["pwa.js"] = pwa_js
 
-          if "../../" in html:
-              raise SystemExit("ERROR: unresolved parent-relative path remains in generated index.html")
+          if "../../" in html or any("../../" in content for content in js_sources.values()):
+              raise SystemExit("ERROR: unresolved parent-relative path remains in generated application files")
 
           if dist.exists():
               shutil.rmtree(dist)
-          (dist / "src/current").mkdir(parents=True)
           (dist / "icons").mkdir(parents=True)
+          shutil.copytree(css_source, dist / "css")
+          shutil.copytree(js_source, dist / "js")
 
           (dist / "index.html").write_text(html, encoding="utf-8")
-          shutil.copy2(source, dist / "src/current/Meter-Control.html")
+          for name, content in js_sources.items():
+              (dist / "js" / name).write_text(content, encoding="utf-8")
           shutil.copy2(root / "manifest.webmanifest", dist / "manifest.webmanifest")
           shutil.copy2(root / "icons/meter-control.svg", dist / "icons/meter-control.svg")
 
@@ -138,7 +153,16 @@ jobs:
               "manifest.webmanifest",
               "version.json",
               "icons/meter-control.svg",
-              "src/current/Meter-Control.html",
+              "css/app.css",
+              "js/storage.js",
+              "js/calculations.js",
+              "js/camera.js",
+              "js/recognition.js",
+              "js/sync.js",
+              "js/statistics.js",
+              "js/app.js",
+              "js/pwa.js",
+              "js/v2-app.js",
           ]
           missing = [item for item in required if not (dist / item).is_file()]
           if missing:
