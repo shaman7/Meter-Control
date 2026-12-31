@@ -23,15 +23,9 @@
   function ordered(type) { return state.readings.filter(r=>r.meterType===type).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.createdAt||'').localeCompare(String(b.createdAt||''))); }
   function tariffAt(type,date) { return Calculations.getTariffForDate(type,date,state.meters,state.tariffs); }
   function exactMonth(type,month) {
-    const start=month+'-01'; const parts=month.split('-').map(Number); const endDate=new Date(parts[0],parts[1],1); const end=endDate.getFullYear()+'-'+String(endDate.getMonth()+1).padStart(2,'0')+'-01';
-    const rows=ordered(type); const a=rows.filter(r=>r.date===start).slice(-1)[0]; const b=rows.filter(r=>r.date===end).slice(-1)[0];
-    if(!a||!b||b.date<=a.date) return null;
-    if(rows.some(r=>r.date>start&&r.date<=end&&r.isMeterReplaced)) return null;
-    const consumption=n(b.currentValue)-n(a.currentValue); if(consumption<0)return null;
-    const tariffChanged=(state.tariffs||[]).some(t=>t.meterType===type&&t.startDate>start&&t.startDate<=end);
-    const t1=tariffAt(type,start),t2=tariffAt(type,end);
-    if(tariffChanged||!Number.isFinite(t1)||t1<=0||t1!==t2)return {consumption,cost:null,reason:'Тариф менялся или не задан'};
-    return {consumption,cost:consumption*t1,reason:''};
+    const result=Calculations.calculateCalendarMonth({meterType:type,month,readings:state.readings,meters:state.meters,tariffHistory:state.tariffs});
+    if(!result.available)return null;
+    return {consumption:result.consumption,cost:result.cost,reason:result.reason};
   }
   async function reload() {
     state.apartments=await Storage.getApartments();

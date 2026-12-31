@@ -44,7 +44,7 @@ const Calculations = (() => {
   }
 
   function calculateCalendarMonth({ meterType, month, readings, meters, tariffHistory }) {
-    if (!/^\\d{4}-\\d{2}$/.test(String(month || ''))) {
+    if (!/^\d{4}-\d{2}$/.test(String(month || ''))) {
       return { available: false, consumption: null, cost: null, tariff: null, reason: 'Некорректный месяц' };
     }
     const parts = month.split('-').map(Number);
