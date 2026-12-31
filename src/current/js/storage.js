@@ -345,7 +345,8 @@ const Storage = (() => {
       settings: { ...settings, apiToken: '' },
       readings: await getAllReadings(),
       photos: await getAllPhotos(),
-      pendingPhotos: await getPendingPhotos()
+      pendingPhotos: await getPendingPhotos(),
+      queue: await getQueue()
     };
   }
 
@@ -353,7 +354,7 @@ const Storage = (() => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new Error('файл не содержит объект резервной копии');
     }
-    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos', 'pendingPhotos'];
+    const known = ['apartments', 'meters', 'tariffHistory', 'settings', 'readings', 'photos', 'pendingPhotos', 'queue'];
     if (!known.some((k) => k in data)) {
       throw new Error('в файле нет данных Meter Control');
     }
@@ -474,6 +475,11 @@ const Storage = (() => {
       for (const p of data.pendingPhotos) {
         if (!p || typeof p !== 'object' || !p.id || typeof p.dataUrl !== 'string') continue;
         await savePendingPhoto(p);
+      }
+    }
+    if (Array.isArray(data.queue)) {
+      for (const item of data.queue) {
+        if (item && item.id) await addToQueue(item);
       }
     }
   }
