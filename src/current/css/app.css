@@ -790,3 +790,6 @@ canvas {
 
 /* Hide the v1 markup before the v2 application finishes opening IndexedDB. */
 .app-shell{display:none!important}
+
+.mc2-photo-tools{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}.mc2-photo-tools .mc2-secondary{flex:1 1 135px;padding:9px 10px;font-size:.76rem}
+@media(max-width:420px){.mc2-photo-pair{grid-template-columns:1fr}.mc2-photo-tools .mc2-secondary{flex:1 1 100%}}
