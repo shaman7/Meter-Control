@@ -2377,6 +2377,8 @@ const App = (() => {
   async function handleFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
+    selectedOcrPhotoId = null; ocrBatchCompleted = false;
+    const ocrBox = document.getElementById('ocrStatusBox'); if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.textContent = ''; }
 
     const meterType = document.getElementById('addMeterType').value;
     const month = document.getElementById('addMonth').value || localMonthStr();
@@ -2511,6 +2513,7 @@ const App = (() => {
     const dateStr = document.getElementById('addDate').value;
     const prev = Calculations.getPreviousReading(meterType, dateStr, state.readings, meterOf(meterType), state.editingId);
     const photos = state.pendingPhotos.slice(), results = [];
+    selectedOcrPhotoId = null; ocrBatchCompleted = false;
     btn.disabled = true; box.classList.remove('hidden');
     try {
       for (let i=0;i<photos.length;i++) {
@@ -3296,10 +3299,11 @@ const App = (() => {
     document.getElementById('inputCamera').onchange = (e) => { if(e.target.files&&e.target.files.length)handleFiles(e.target.files);else smartCapturePending=false; e.target.value = ''; };
     document.getElementById('inputGallery').onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
 
-    document.getElementById('addMeterType').onchange = () => { refreshPendingPhotoNames(); updateVerifyCalc(); };
+    document.getElementById('addMeterType').onchange = () => { selectedOcrPhotoId=null; ocrBatchCompleted=false; const box=document.getElementById('ocrStatusBox');box.classList.add('hidden');box.textContent='';refreshPendingPhotoNames();updateVerifyCalc(); };
     document.getElementById('addDate').onchange = () => {
       const d = document.getElementById('addDate').value;
       if (d) document.getElementById('addMonth').value = d.slice(0, 7);
+      selectedOcrPhotoId=null; ocrBatchCompleted=false; const box=document.getElementById('ocrStatusBox');box.classList.add('hidden');box.textContent='';
       updateVerifyCalc();
     };
     document.getElementById('addMonth').onchange = () => {
