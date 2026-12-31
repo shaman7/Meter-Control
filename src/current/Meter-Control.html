@@ -28,7 +28,7 @@
       document.head.appendChild(appleIcon);
     }
   </script>
-  <title>Meter Control v1.8.0</title>
+  <title>Meter Control v1.9.0</title>
   <style>
 :root {
   --bg: #0d1117;
@@ -389,8 +389,18 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .photo-thumb .remove-photo { right: 3px; }
 .photo-thumb .rotate-photo { left: 3px; }
 
-.crop-selection { position:absolute; border:2px solid #3fb950; background:rgba(63,185,80,.16); box-shadow:0 0 0 9999px rgba(0,0,0,.28); pointer-events:none; z-index:4; }
+.crop-selection { position:absolute; border:2px solid #3fb950; background:rgba(63,185,80,.10); box-shadow:0 0 0 9999px rgba(0,0,0,.48); pointer-events:auto; z-index:4; touch-action:none; cursor:move; }
 .crop-selection.hidden { display:none !important; }
+.crop-handle { position:absolute; width:18px; height:18px; border:2px solid #0d1117; border-radius:50%; background:#3fb950; z-index:5; touch-action:none; }
+.crop-handle.nw { left:-9px; top:-9px; cursor:nwse-resize; }
+.crop-handle.n { left:calc(50% - 9px); top:-9px; cursor:ns-resize; }
+.crop-handle.ne { right:-9px; top:-9px; cursor:nesw-resize; }
+.crop-handle.e { right:-9px; top:calc(50% - 9px); cursor:ew-resize; }
+.crop-handle.se { right:-9px; bottom:-9px; cursor:nwse-resize; }
+.crop-handle.s { left:calc(50% - 9px); bottom:-9px; cursor:ns-resize; }
+.crop-handle.sw { left:-9px; bottom:-9px; cursor:nesw-resize; }
+.crop-handle.w { left:-9px; top:calc(50% - 9px); cursor:ew-resize; }
+@media (max-width: 600px) { .crop-handle { width:22px; height:22px; } .crop-handle.nw {left:-11px;top:-11px}.crop-handle.n {top:-11px}.crop-handle.ne {right:-11px;top:-11px}.crop-handle.e {right:-11px}.crop-handle.se {right:-11px;bottom:-11px}.crop-handle.s {bottom:-11px}.crop-handle.sw {left:-11px;bottom:-11px}.crop-handle.w {left:-11px} }
 
 .tariff-list {
   display: flex;
@@ -754,7 +764,7 @@ canvas {
     <!-- Header -->
     <header class="app-header">
       <div>
-        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.8.0</small></h1>
+        <h1 class="app-title">Meter Control <small style="font-size:0.65rem;color:var(--muted);font-weight:500;">v1.9.0</small></h1>
         <p class="app-subtitle" id="currentMonthLabel">—</p>
       </div>
       <div class="header-right">
@@ -2966,6 +2976,8 @@ const App = (() => {
     wrap.addEventListener('wheel', (e) => { if (cropMode) return; e.preventDefault(); setModalZoom(modalZoom + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
 
     const img = document.getElementById('modalImage'), selection = document.getElementById('cropSelection');
+    const cropHandles = ['nw','n','ne','e','se','s','sw','w'];
+    selection.innerHTML = cropHandles.map((h) => `<span class="crop-handle ${h}" data-crop-handle="${h}" aria-hidden="true"></span>`).join('');
     const getPoint = (e) => { const r=img.getBoundingClientRect(); return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}; };
     const paint = () => {
       if (!modalCropRect || !img.naturalWidth) { selection.classList.add('hidden'); return; }
@@ -2974,9 +2986,45 @@ const App = (() => {
       selection.style.width=`${modalCropRect.w*r.width}px`; selection.style.height=`${modalCropRect.h*r.height}px`;
       selection.classList.remove('hidden'); document.getElementById('btnModalApplyCrop').disabled=modalCropRect.w<.015||modalCropRect.h<.015;
     };
-    wrap.addEventListener('pointerdown', (e) => { if(!cropMode||e.target!==img)return; e.preventDefault(); wrap.setPointerCapture(e.pointerId); const p=getPoint(e); cropPointerStart=p; modalCropRect={x:p.x,y:p.y,w:0,h:0}; paint(); });
-    wrap.addEventListener('pointermove', (e) => { if(!cropMode||!cropPointerStart)return; const p=getPoint(e),x=Math.min(cropPointerStart.x,p.x),y=Math.min(cropPointerStart.y,p.y); modalCropRect={x,y,w:Math.abs(p.x-cropPointerStart.x),h:Math.abs(p.y-cropPointerStart.y)}; paint(); });
-    const endCrop=()=>{cropPointerStart=null;}; wrap.addEventListener('pointerup',endCrop); wrap.addEventListener('pointercancel',endCrop); window.addEventListener('resize',paint);
+    let cropGesture = null;
+    wrap.addEventListener('pointerdown', (e) => {
+      if(!cropMode)return;
+      const handle=e.target.closest ? e.target.closest('[data-crop-handle]') : null;
+      const inside=e.target===selection || (e.target.closest && e.target.closest('#cropSelection'));
+      if(e.target!==img && !handle && !inside)return;
+      e.preventDefault(); wrap.setPointerCapture(e.pointerId);
+      const p=getPoint(e);
+      if(handle && modalCropRect) {
+        cropGesture={kind:'resize',handle:handle.dataset.cropHandle,start:p,rect:{...modalCropRect}};
+      } else if(inside && modalCropRect) {
+        cropGesture={kind:'move',start:p,rect:{...modalCropRect}};
+      } else {
+        cropPointerStart=p; modalCropRect={x:p.x,y:p.y,w:0,h:0};
+        cropGesture={kind:'draw',start:p,rect:{...modalCropRect}};
+      }
+      paint();
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if(!cropMode||!cropGesture)return;
+      const p=getPoint(e),g=cropGesture,dx=p.x-g.start.x,dy=p.y-g.start.y,r=g.rect;
+      if(g.kind==='draw') {
+        const x=Math.min(g.start.x,p.x),y=Math.min(g.start.y,p.y);
+        modalCropRect={x,y,w:Math.abs(dx),h:Math.abs(dy)};
+      } else if(g.kind==='move') {
+        const x=Math.max(0,Math.min(1-r.w,r.x+dx)),y=Math.max(0,Math.min(1-r.h,r.y+dy));
+        modalCropRect={...r,x,y};
+      } else {
+        let left=r.x,top=r.y,right=r.x+r.w,bottom=r.y+r.h;
+        if(g.handle.includes('w'))left=Math.max(0,Math.min(right-.02,r.x+dx));
+        if(g.handle.includes('e'))right=Math.min(1,Math.max(left+.02,r.x+r.w+dx));
+        if(g.handle.includes('n'))top=Math.max(0,Math.min(bottom-.02,r.y+dy));
+        if(g.handle.includes('s'))bottom=Math.min(1,Math.max(top+.02,r.y+r.h+dy));
+        modalCropRect={x:left,y:top,w:right-left,h:bottom-top};
+      }
+      paint();
+    });
+    const endCrop=()=>{cropPointerStart=null;cropGesture=null;};
+    wrap.addEventListener('pointerup',endCrop); wrap.addEventListener('pointercancel',endCrop); window.addEventListener('resize',paint);
   }
 
   function renderStats() {
