@@ -82,6 +82,20 @@
     $('mc2-reading-form').addEventListener('change',e=>{if(e.target.name==='type'){state.selectedType=e.target.value;renderAdd();}});
     $('mc2-reading-form').addEventListener('submit',saveReading);
   }
+  async function recalculateChain(type) {
+    let previous=n(meter(type).initialReading);
+    for(const r of ordered(type)) {
+      const tariff=tariffAt(type,r.date);
+      const consumption=r.isMeterReplaced?n(r.currentValue):n(r.currentValue)-previous;
+      r.previousValue=previous;
+      r.tariff=tariff;
+      r.consumption=consumption;
+      r.cost=tariff>0?consumption*tariff:null;
+      r.updatedAt=new Date().toISOString();
+      await Storage.saveReading(r);
+      previous=n(r.currentValue);
+    }
+  }
   async function saveReading(e) {
     e.preventDefault(); const form=e.currentTarget, type=form.type.value, date=form.date.value, raw=form.value.value, value=Number(raw);
     if(raw.trim()===''||!Number.isFinite(value)||value<0){notify('Проверь показание',true);return;}
@@ -95,6 +109,7 @@
     for(const p of photos){const id=uid('photo');await Storage.savePhoto({id,dataUrl:p.dataUrl,ocrDataUrl:p.ocrDataUrl||null,fileName:p.fileName||'meter-photo',createdAt:p.capturedAt||now,meterType:type,date});photoIds.push(id);await Storage.deletePendingPhoto(p.id);}
     if(photoIds.length)reading.photoIds=photoIds;
     await Storage.saveReading(reading);
+    await recalculateChain(type);
     state.editId=null; await reload(); notify('Показание сохранено'); navigate('home');
   }
   function renderHistory() {
