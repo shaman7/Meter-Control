@@ -11,6 +11,8 @@ const Calculations = (() => {
       matches.sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
       return Number(matches[0].tariff);
     }
+    const hasHistory = (tariffHistory || []).some(t => t.meterType === meterType);
+    if (hasHistory) return 0;
     return Number(meters[meterType]?.tariff || 0);
   }
 
@@ -39,6 +41,46 @@ const Calculations = (() => {
       cost,
       costDisplay: cost.toFixed(2)
     };
+  }
+
+  function calculateCalendarMonth({ meterType, month, readings, meters, tariffHistory }) {
+    if (!/^\\d{4}-\\d{2}$/.test(String(month || ''))) {
+      return { available: false, consumption: null, cost: null, tariff: null, reason: 'Некорректный месяц' };
+    }
+    const parts = month.split('-').map(Number);
+    const year = parts[0], monthNumber = parts[1];
+    if (monthNumber < 1 || monthNumber > 12) {
+      return { available: false, consumption: null, cost: null, tariff: null, reason: 'Некорректный месяц' };
+    }
+    const start = month + '-01';
+    const endExclusive = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10);
+    const lastDay = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+    const rows = (readings || []).filter(r => r.meterType === meterType).slice().sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      const ca = a.createdAt || '', cb = b.createdAt || '';
+      return ca < cb ? -1 : ca > cb ? 1 : 0;
+    });
+    const from = rows.filter(r => r.date === start).slice(-1)[0];
+    const to = rows.filter(r => r.date === endExclusive).slice(-1)[0];
+    if (!from || !to) {
+      return { available: false, consumption: null, cost: null, tariff: null, reason: 'Нет показаний на границах месяца' };
+    }
+    if (rows.some(r => r.date > start && r.date <= lastDay && r.isMeterReplaced)) {
+      return { available: false, consumption: null, cost: null, tariff: null, reason: 'В течение месяца была замена счётчика' };
+    }
+    const consumption = Number(to.currentValue) - Number(from.currentValue);
+    if (!Number.isFinite(consumption) || consumption < 0) {
+      return { available: false, consumption: null, cost: null, tariff: null, reason: 'Показания на границах некорректны' };
+    }
+    const tariffStart = getTariffForDate(meterType, start, meters || {}, tariffHistory || []);
+    const tariffEnd = getTariffForDate(meterType, lastDay, meters || {}, tariffHistory || []);
+    const changedInsideMonth = (tariffHistory || []).some(t =>
+      t.meterType === meterType && t.startDate > start && t.startDate <= lastDay
+    );
+    if (changedInsideMonth || !Number.isFinite(tariffStart) || tariffStart <= 0 || tariffStart !== tariffEnd) {
+      return { available: true, consumption, cost: null, tariff: null, reason: 'Тариф менялся или не задан' };
+    }
+    return { available: true, consumption, cost: consumption * tariffStart, tariff: tariffStart, reason: '' };
   }
 
   function findDuplicateForMonth(meterType, month, readings, editingId = null) {
@@ -77,5 +119,5 @@ const Calculations = (() => {
     return { warnings, errors };
   }
 
-  return { getTariffForDate, getPreviousReading, calculate, findDuplicateForMonth, runChecks };
+  return { getTariffForDate, getPreviousReading, calculate, calculateCalendarMonth, findDuplicateForMonth, runChecks };
 })();
