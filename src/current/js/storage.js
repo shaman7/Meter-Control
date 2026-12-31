@@ -2,7 +2,7 @@
 const Storage = (() => {
   const DB_NAME = 'MeterControlDB';
   const DB_VERSION = 2;
-  const APP_VERSION = '1.11.0';
+  const APP_VERSION = '2.0.0';
   let db = null;
 
   const METER_TYPES = ['gas', 'electricity', 'water'];
