@@ -226,7 +226,7 @@
     if(navigator.onLine&&state.settings.gasUrl&&state.settings.aiConsent){for(const id of added)await retryOcr(id);}
   }
   document.addEventListener('click',async e=>{
-    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-use-photo],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
+    const b=e.target.closest('[data-view],[data-action],[data-add],[data-detail],[data-crop-pending],[data-use-photo],[data-use-ocr],[data-retry-ocr],[data-remove-pending],[data-edit-reading],[data-delete-reading],[data-photos]');
     if(!b)return;
     if(b.dataset.view){navigate(b.dataset.view);return;}
     if(b.dataset.add){state.selectedType=b.dataset.add;state.editId=null;navigate('add');return;}
